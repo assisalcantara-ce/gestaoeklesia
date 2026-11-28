@@ -33,27 +33,21 @@ export async function isFeatureAllowedForTenant(
 
   const { data: ministry } = await adminClient
     .from('ministries')
-    .select('plan, subscription_plan_id, subscription_status, subscription_end_date, modulos, subscription_plans(id, slug, name, price_monthly, max_users, modulos, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes)')
+    .select('plan, subscription_plan_id, subscription_status, subscription_end_date, subscription_plans(id, slug, name, price_monthly, max_users, modulos, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes)')
     .eq('id', ministryId)
     .maybeSingle();
 
   if (!ministry) return false;
 
   const planObj = (ministry as any)?.subscription_plans;
-  const ministryModulos = Array.isArray((ministry as any)?.modulos) ? (ministry as any).modulos : [];
-  const planModulos = Array.isArray(planObj?.modulos) ? planObj.modulos : [];
-  const mergedModulos = Array.from(new Set([...planModulos, ...ministryModulos]));
-
   const mergedPlan = planObj
     ? {
         ...planObj,
         plan: (ministry as any).plan,
-        modulos: mergedModulos,
       }
     : {
         slug: (ministry as any).plan,
         plan: (ministry as any).plan,
-        modulos: mergedModulos,
       };
 
   return isFeatureEnabled(mergedPlan, feature);

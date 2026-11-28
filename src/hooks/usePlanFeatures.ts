@@ -92,13 +92,13 @@ export function usePlanFeatures(): PlanFeatures {
         const query = ministryId
           ? supabase
               .from('ministries')
-              .select('plan, subscription_plan_id, subscription_status, subscription_end_date, modulos, subscription_plans(id, slug, name, price_monthly, max_users, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes, modulos)')
+              .select('plan, subscription_plan_id, subscription_status, subscription_end_date, subscription_plans(id, slug, name, price_monthly, max_users, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes, modulos)')
               .eq('id', ministryId)
               .limit(1)
               .maybeSingle()
           : supabase
               .from('ministries')
-              .select('plan, subscription_plan_id, subscription_status, subscription_end_date, modulos, subscription_plans(id, slug, name, price_monthly, max_users, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes, modulos)')
+              .select('plan, subscription_plan_id, subscription_status, subscription_end_date, subscription_plans(id, slug, name, price_monthly, max_users, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes, modulos)')
               .eq('user_id', user.id)
               .limit(1)
               .maybeSingle();
@@ -106,13 +106,9 @@ export function usePlanFeatures(): PlanFeatures {
         const { data: ministry } = await query;
 
         const dbPlan = (ministry as any)?.subscription_plans;
-        const ministryModulos = Array.isArray((ministry as any)?.modulos) ? (ministry as any).modulos : [];
-        const planModulos = Array.isArray(dbPlan?.modulos) ? dbPlan.modulos : [];
-        const mergedModulos = Array.from(new Set([...planModulos, ...ministryModulos]));
-
         const mergedPlan = dbPlan
-          ? { ...dbPlan, plan: (ministry as any)?.plan, modulos: mergedModulos }
-          : { slug: (ministry as any)?.plan, plan: (ministry as any)?.plan, modulos: mergedModulos };
+          ? { ...dbPlan, plan: (ministry as any)?.plan }
+          : { slug: (ministry as any)?.plan, plan: (ministry as any)?.plan };
 
         const resolvedFlags = resolvePlanFeatures(mergedPlan);
 
