@@ -33,28 +33,27 @@ export async function isFeatureAllowedForTenant(
 
   const { data: ministry } = await adminClient
     .from('ministries')
-    .select('plan, subscription_plan_id, subscription_status, subscription_end_date, feature_flags, modulos, subscription_plans(id, slug, name, price_monthly, max_users, modulos, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes)')
+    .select('plan, subscription_plan_id, subscription_status, subscription_end_date, modulos, subscription_plans(id, slug, name, price_monthly, max_users, modulos, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes)')
     .eq('id', ministryId)
     .maybeSingle();
 
   if (!ministry) return false;
 
   const planObj = (ministry as any)?.subscription_plans;
-  // Mescla feature_flags e modulos do ministério para sobrescritas por tenant (incluindo acolhimento_basico por modulos)
+  const ministryModulos = Array.isArray((ministry as any)?.modulos) ? (ministry as any).modulos : [];
+  const planModulos = Array.isArray(planObj?.modulos) ? planObj.modulos : [];
+  const mergedModulos = Array.from(new Set([...planModulos, ...ministryModulos]));
+
   const mergedPlan = planObj
     ? {
         ...planObj,
         plan: (ministry as any).plan,
-        feature_flags: (ministry as any).feature_flags,
-        modulos: Array.isArray((ministry as any).modulos) && (ministry as any).modulos.length
-          ? (ministry as any).modulos
-          : planObj.modulos,
+        modulos: mergedModulos,
       }
     : {
         slug: (ministry as any).plan,
         plan: (ministry as any).plan,
-        feature_flags: (ministry as any).feature_flags,
-        modulos: (ministry as any).modulos,
+        modulos: mergedModulos,
       };
 
   return isFeatureEnabled(mergedPlan, feature);
