@@ -109,11 +109,13 @@ export const NAVIGATION_STRUCTURE: NavigationGroup[] = [
   {
     groupName: "ACOLHIMENTO",
     items: [
-      { id: 'cultos', label: 'Cultos', icon: '⛪', path: '/secretaria/cultos', modulo: 'gestao' },
-      { id: 'visitantes', label: 'Visitantes', icon: '👥', path: '/acolhimento/visitantes', modulo: 'secretaria_local' },
-      { id: 'discipulado', label: 'Discipulado', icon: '🌱', path: '/acolhimento/discipulado', modulo: 'secretaria_local' },
-      { id: 'relatorio-espiritual', label: 'Livro Espiritual', icon: '🕊️', path: '/secretaria/relatorio-espiritual', modulo: 'gestao' },
-      { id: 'relatorios-acolhimento', label: 'Relatórios', icon: '📋', path: '/acolhimento/relatorios', modulo: 'gestao' },
+      // Acolhimento I (Basic+): cultos, visitantes, histórico, Livro Espiritual, relatórios
+      { id: 'cultos', label: 'Cultos', icon: '⛪', path: '/secretaria/cultos', modulo: 'gestao', featureFlag: 'acolhimento_basico' },
+      { id: 'visitantes', label: 'Visitantes', icon: '👥', path: '/acolhimento/visitantes', modulo: 'secretaria_local', featureFlag: 'acolhimento_basico' },
+      { id: 'relatorio-espiritual', label: 'Livro Espiritual', icon: '🕊️', path: '/secretaria/relatorio-espiritual', modulo: 'gestao', featureFlag: 'acolhimento_basico' },
+      { id: 'relatorios-acolhimento', label: 'Relatórios', icon: '📋', path: '/acolhimento/relatorios', modulo: 'gestao', featureFlag: 'acolhimento_basico' },
+      // Acolhimento II (Starter+): Discipulado e jornada avançada
+      { id: 'discipulado', label: 'Discipulado', icon: '🌱', path: '/acolhimento/discipulado', modulo: 'secretaria_local', featureFlag: 'acolhimento_jornada_v2' },
     ]
   },
   {

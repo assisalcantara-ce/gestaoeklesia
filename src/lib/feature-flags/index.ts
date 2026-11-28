@@ -31,7 +31,9 @@ export type FeatureFlag =
   | 'digital_signature'         // Assinatura Digital
   | 'ead_courses'               // Cursos EAD
   | 'premium_events'            // Eventos Premium
-  | 'acolhimento_jornada_v2';   // Jornada de Integração e Acolhimento em Kanban (Lotes 01 a 06)
+  // ─── Acolhimento (planos comerciais oficiais) ───────────────────────────────
+  | 'acolhimento_basico'        // Acolhimento I  — Basic: recepção, cultos, visitantes, QR Code, bot, histórico, Livro Espiritual, relatórios
+  | 'acolhimento_jornada_v2';   // Acolhimento II — Starter+: módulo completo (Dashboard, Kanban, acompanhamento pastoral, Discipulado, integrações)
 
 export interface FeatureMetadata {
   key: FeatureFlag;
@@ -226,19 +228,31 @@ export const FEATURE_CATALOG: Record<FeatureFlag, FeatureMetadata> = {
     description: 'Suporte a convenções regionais e eventos de grande porte.',
     minTier: 'expert',
   },
+  acolhimento_basico: {
+    key: 'acolhimento_basico',
+    label: 'Acolhimento I (Recepção & Visitantes)',
+    description: 'Recepção, cultos, visitantes, QR Code, bot, histórico, Livro Espiritual e relatórios básicos.',
+    minTier: 'basic',
+  },
   acolhimento_jornada_v2: {
     key: 'acolhimento_jornada_v2',
-    label: 'Jornada do Visitante V2 (Kanban & Dashboard)',
-    description: 'Nova jornada de integração eclesiástica em 6 etapas, acompanhamento pastoral e métricas executivas.',
-    minTier: 'expert', // Desativada por padrão para todos os planos; ativada estritamente por tenant (ministry)
+    label: 'Acolhimento II (Jornada Kanban & Pastoral)',
+    description: 'Jornada em 6 etapas, Dashboard estratégica, acompanhamento pastoral, Discipulado e integrações eclesiásticas.',
+    minTier: 'starter', // Starter e superiores têm Acolhimento II completo por plano
   },
 };
 
 /** Mapeamento de apelidos em português para compatibilidade com a tabela subscription_plans.modulos */
 const ALIAS_MAP: Record<string, FeatureFlag> = {
+  'acolhimento_basico': 'acolhimento_basico',
+  'acolhimento i': 'acolhimento_basico',
+  'acolhimento basico': 'acolhimento_basico',
   'acolhimento_jornada_v2': 'acolhimento_jornada_v2',
   'jornada_acolhimento': 'acolhimento_jornada_v2',
   'acolhimento_v2': 'acolhimento_jornada_v2',
+  'acolhimento ii': 'acolhimento_jornada_v2',
+  'acolhimento avancado': 'acolhimento_jornada_v2',
+  'acolhimento avançado': 'acolhimento_jornada_v2',
   'arrecadação digital': 'digital_collection',
   'arrecadacao digital': 'digital_collection',
   'módulo financeiro': 'financial_module',
@@ -437,7 +451,12 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
     digital_signature:    tierRank >= 4,
     ead_courses:          tierRank >= 4,
     premium_events:       tierRank >= 4,
-    acolhimento_jornada_v2: false, // Desativada por padrão para todos os tiers; requer flag explícita por tenant
+    // ─── Acolhimento — Matriz Comercial Oficial ─────────────────────────────────
+    // Tier 0 (Basic): Acolhimento I — recepção, cultos, visitantes, QR Code, bot, histórico, Livro Espiritual, relatórios
+    // Tier 1+ (Starter e superiores): Acolhimento II — módulo completo (inclui Acolhimento I)
+    // Junior (bloqueado / tier < 0): sem Acolhimento
+    acolhimento_basico:     tierRank >= 0, // Basic e superiores (Junior = false via isExplicitlyJunior abaixo)
+    acolhimento_jornada_v2: tierRank >= 1, // Starter e superiores por plano; sobrescrito por flag de tenant abaixo
   };
 
   if (!plan) return resolved;
@@ -486,6 +505,43 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
     planName.includes('basico') ||
     planName.includes('junior');
 
+  // Plano Junior: identificado explicitamente — sem módulo de Acolhimento
+  const isJunior =
+    planId === 'b958c5c1-24dc-40b2-9b89-6e576055d288' ||
+    planSlug === 'junior' ||
+    planSlug.includes('junior') ||
+    planName.includes('junior');
+
+  // Plano Basic: Acolhimento I liberado, Acolhimento II bloqueado por plano
+  const isBasic =
+    !isJunior && (
+      planId === '187a57b1-b4cb-4f40-8517-6527df1d10c4' ||
+      planSlug === 'basic' ||
+      planSlug === 'basico' ||
+      planSlug.includes('basic') ||
+      planSlug.includes('basico') ||
+      planName.includes('básico') ||
+      planName.includes('basico')
+    );
+
+  // ─── Acolhimento — Regras Comerciais Definitivas ─────────────────────────
+  // Junior: sem Acolhimento (bloqueia o valor padrão do tier)
+  if (isJunior) {
+    resolved.acolhimento_basico = false;
+    resolved.acolhimento_jornada_v2 = false;
+  }
+  // Basic: Acolhimento I apenas (recepção, cultos, visitantes, QR Code, bot, histórico, Livro Espiritual, relatórios)
+  //        Acolhimento II BLOQUEADO COMERCIALMENTE — nenhuma flag de tenant pode sobrepor.
+  if (isBasic) {
+    resolved.acolhimento_basico = true;
+    resolved.acolhimento_jornada_v2 = false; // bloqueio comercial definitivo — imutável por flag
+  }
+  // Starter e superiores: Acolhimento II completo por plano (inclui Acolhimento I implicitamente)
+  if (!isJunior && !isBasic && tierRank >= 1) {
+    resolved.acolhimento_basico = true;
+    resolved.acolhimento_jornada_v2 = true; // liberado por plano para Starter e superiores
+  }
+
   if ((isStarter || isIntermediario || isProfissional) && !isExplicitlyBlocked) {
     resolved.pastor_app = true;
   }
@@ -505,10 +561,35 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
   if (typeof plan.has_modulo_reunioes === 'boolean') resolved.meetings_module = plan.has_modulo_reunioes;
 
   // 2. Sobrescritas por array de módulos customizados (modulos: string[])
+  // REGRA COMERCIAL: flags de Acolhimento são IMUTÁVEIS por tenant para Junior e Basic.
   const modulosList = Array.isArray(plan.modulos) ? plan.modulos : [];
   for (const item of modulosList) {
     const raw = String(item).trim();
     const lower = raw.toLowerCase();
+
+    // Bloquear sobrescrita de Acolhimento II para Junior e Basic — direito comercial irrevogável
+    const isAcolhimentoV2Flag =
+      lower === 'acolhimento_jornada_v2' ||
+      lower === 'acolhimento_v2' ||
+      lower === 'jornada_acolhimento' ||
+      lower === 'acolhimento ii' ||
+      lower === 'acolhimento avancado' ||
+      lower === 'acolhimento avançado' ||
+      (lower in ALIAS_MAP && ALIAS_MAP[lower] === 'acolhimento_jornada_v2');
+
+    if (isAcolhimentoV2Flag && (isJunior || isBasic)) {
+      continue; // bloqueio comercial — ignora a flag para Junior e Basic
+    }
+
+    // Bloquear qualquer Acolhimento para Junior
+    const isAcolhimentoBasicoFlag =
+      lower === 'acolhimento_basico' ||
+      lower === 'acolhimento i' ||
+      (lower in ALIAS_MAP && ALIAS_MAP[lower] === 'acolhimento_basico');
+
+    if ((isAcolhimentoBasicoFlag || isAcolhimentoV2Flag) && isJunior) {
+      continue; // Junior não tem Acolhimento por contrato
+    }
 
     // Se for diretamente o nome da Feature Flag
     if (lower in resolved) {
@@ -521,7 +602,9 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
   }
 
   // 3. Sobrescrita de Feature Flag explícita por tenant (ministry.feature_flags ou settings)
-  // Permite ativação individual por tenant independente do plano contratado
+  // REGRA COMERCIAL: Acolhimento I e II são BLOQUEADOS COMERCIALMENTE para Junior.
+  //                  Acolhimento II é BLOQUEADO COMERCIALMENTE para Basic.
+  //                  Nenhuma flag de tenant pode sobrepor esses direitos.
   const tenantFlags = Array.isArray(plan.feature_flags)
     ? plan.feature_flags
     : typeof plan.feature_flags === 'object' && plan.feature_flags !== null
@@ -530,6 +613,20 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
 
   for (const f of tenantFlags) {
     const chave = String(f).trim().toLowerCase();
+
+    const isAcolhimentoV2 =
+      chave === 'acolhimento_jornada_v2' ||
+      chave === 'acolhimento_v2' ||
+      chave === 'jornada_acolhimento' ||
+      chave === 'acolhimento ii' ||
+      (chave in ALIAS_MAP && ALIAS_MAP[chave] === 'acolhimento_jornada_v2');
+
+    // Junior: sem Acolhimento por nenhuma flag
+    if (isJunior && (isAcolhimentoV2 || chave === 'acolhimento_basico' || chave === 'acolhimento i')) continue;
+
+    // Basic: Acolhimento II bloqueado comercialmente por qualquer flag
+    if (isBasic && isAcolhimentoV2) continue;
+
     if (chave in resolved) {
       resolved[chave as FeatureFlag] = true;
     }
@@ -538,12 +635,16 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
     }
   }
 
-  // Suporte a flags booleanas diretas no objeto do tenant/plano
-  if (plan.acolhimento_jornada_v2 === true || plan.has_acolhimento_jornada_v2 === true) {
-    resolved.acolhimento_jornada_v2 = true;
-  } else if (plan.acolhimento_jornada_v2 === false) {
-    resolved.acolhimento_jornada_v2 = false;
+  // 4. Flags booleanas diretas no objeto do tenant/plano
+  // REGRA COMERCIAL: Acolhimento II não pode ser ativado por flag direta para Junior ou Basic.
+  if (!isJunior && !isBasic) {
+    // Starter+: flag direta pode ativar (já está ativo por plano, mas aceita sobrescrita explícita false)
+    if (plan.acolhimento_jornada_v2 === false) {
+      resolved.acolhimento_jornada_v2 = false; // permite desativação pontual em Starter+
+    }
   }
+  // Para Junior e Basic: ignorar quaisquer flags diretas de acolhimento_jornada_v2
+  // O valor já foi definido pelas regras comerciais acima e é imutável.
 
   return resolved;
 }

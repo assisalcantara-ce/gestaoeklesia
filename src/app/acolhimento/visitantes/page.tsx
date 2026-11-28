@@ -106,8 +106,11 @@ export default function VisitantesPage() {
   const planFeatures = usePlanFeatures();
   const supabase = useMemo(() => createClient(), []);
 
-  // Feature Flag: Acolhimento Jornada V2 (desativada por padrão para todos os tenants)
-  const isJornadaV2Ativa = planFeatures.hasFeature('acolhimento_jornada_v2');
+  // Feature Flags Comerciais:
+  // Acolhimento I  (Basic+)  → recepção, cultos, visitantes, QR Code, bot, histórico, Livro Espiritual, relatórios
+  // Acolhimento II (Starter+) → módulo completo: Dashboard, Kanban, acompanhamento pastoral, Discipulado e integrações
+  const isAcolhimentoBasico  = planFeatures.hasFeature('acolhimento_basico');
+  const isJornadaV2Ativa     = planFeatures.hasFeature('acolhimento_jornada_v2');
 
   // Nomenclaturas e Congregações
   const [nomenclaturas, setNomenclaturas] = useState<OrgNomenclaturasState>(getDefaultOrgNomenclaturas());
@@ -1110,6 +1113,21 @@ export default function VisitantesPage() {
       <PageLayout title="Acesso Negado" description="Módulo Visitantes">
         <div className="p-8 text-center">
           <p className="text-red-500 font-bold">Você não tem permissão para acessar este módulo.</p>
+        </div>
+      </PageLayout>
+    );
+  }
+
+  // Plano Junior não inclui o módulo de Acolhimento
+  if (!planFeatures.loading && !isAcolhimentoBasico && !isJornadaV2Ativa) {
+    return (
+      <PageLayout title="Visitantes" description="Módulo de Acolhimento">
+        <div className="p-8 text-center space-y-4">
+          <span className="text-6xl">🔒</span>
+          <h2 className="text-xl font-bold text-slate-800">Módulo de Acolhimento não disponível</h2>
+          <p className="text-slate-600 max-w-md mx-auto">
+            O seu plano atual não inclui o módulo de Acolhimento. Faça upgrade para o plano <strong>Basic</strong> ou superior para acessar o registro de visitantes, cultos e histórico de acolhimento.
+          </p>
         </div>
       </PageLayout>
     );

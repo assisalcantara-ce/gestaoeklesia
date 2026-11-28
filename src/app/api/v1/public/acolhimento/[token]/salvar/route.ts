@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase-server';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { normalizeBrazilianPhone, getPhoneSearchVariants } from '@/lib/telefone-utils';
 import { isCultoAbertoHoje } from '@/lib/timezone-utils';
+import { isFeatureAllowedForTenant } from '@/lib/plan-permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -80,6 +81,15 @@ export async function POST(
       return NextResponse.json(
         { error: 'Este link de acolhimento está inativo.', code: 'TOKEN_INATIVO' },
         { status: 410 }
+      );
+    }
+
+    // Verificação de plano: ministério deve ter ao menos Acolhimento I (Basic+)
+    const planOk = await isFeatureAllowedForTenant(admin, tokenRecord.ministry_id, 'acolhimento_basico');
+    if (!planOk) {
+      return NextResponse.json(
+        { error: 'O plano contratado não inclui o módulo de Acolhimento.', code: 'PLANO_INSUFICIENTE' },
+        { status: 403 }
       );
     }
 

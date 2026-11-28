@@ -260,12 +260,15 @@ export default function Sidebar() {
       icon: Users2,
       path: '/secretaria/cultos',
       modulo: 'secretaria',
+      // featureFlag: controlado manualmente no filtro por ter dois níveis (I e II)
       submenu: [
+        // Acolhimento I (Basic+): cultos, visitantes, bot, histórico, Livro Espiritual, relatórios
         { id: 'cultos', label: 'Cultos', path: '/secretaria/cultos', modulo: 'gestao' },
         { id: 'visitantes', label: 'Visitantes', path: '/acolhimento/visitantes', modulo: 'secretaria_local' },
-        { id: 'discipulado', label: 'Discipulado', path: '/acolhimento/discipulado', modulo: 'secretaria_local' },
         { id: 'relatorio-espiritual', label: 'Livro Espiritual', path: '/secretaria/relatorio-espiritual', modulo: 'gestao' },
         { id: 'relatorios-acolhimento', label: 'Relatórios', path: '/acolhimento/relatorios', modulo: 'gestao' },
+        // Acolhimento II (Starter+): Discipulado — protegido por featureFlag
+        { id: 'discipulado', label: 'Discipulado', path: '/acolhimento/discipulado', modulo: 'secretaria_local', featureFlag: 'acolhimento_jornada_v2' },
       ],
     },
     {
@@ -354,6 +357,10 @@ export default function Sidebar() {
       if (i.id === 'eventos' && !planFeatures.has_modulo_eventos) return false;
       if (i.id === 'reunioes' && !planFeatures.has_modulo_reunioes) return false;
       if (i.id === 'agenda' && !planFeatures.has_modulo_agenda) return false;
+      // Acolhimento: Junior não tem acesso; Basic tem Acolhimento I; Starter+ tem Acolhimento II
+      if (i.id === 'acolhimento') {
+        if (!planFeatures.has_acolhimento_basico && !planFeatures.has_acolhimento_jornada_v2) return false;
+      }
       if (i.id === 'funcionarios') {
         if (!planFeatures.has_modulo_funcionarios || !planFeatures.hasFeature('employees_module')) return false;
         const isLocal = userCtx.nivel && ['admin_local', 'financeiro_local', 'supervisor', 'viewer'].includes(userCtx.nivel);
