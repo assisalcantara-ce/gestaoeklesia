@@ -30,7 +30,8 @@ export type FeatureFlag =
   | 'ai_assistant'              // Assistente de IA
   | 'digital_signature'         // Assinatura Digital
   | 'ead_courses'               // Cursos EAD
-  | 'premium_events';           // Eventos Premium
+  | 'premium_events'            // Eventos Premium
+  | 'acolhimento_jornada_v2';   // Jornada de Integração e Acolhimento em Kanban (Lotes 01 a 06)
 
 export interface FeatureMetadata {
   key: FeatureFlag;
@@ -225,10 +226,19 @@ export const FEATURE_CATALOG: Record<FeatureFlag, FeatureMetadata> = {
     description: 'Suporte a convenções regionais e eventos de grande porte.',
     minTier: 'expert',
   },
+  acolhimento_jornada_v2: {
+    key: 'acolhimento_jornada_v2',
+    label: 'Jornada do Visitante V2 (Kanban & Dashboard)',
+    description: 'Nova jornada de integração eclesiástica em 6 etapas, acompanhamento pastoral e métricas executivas.',
+    minTier: 'expert', // Desativada por padrão para todos os planos; ativada estritamente por tenant (ministry)
+  },
 };
 
 /** Mapeamento de apelidos em português para compatibilidade com a tabela subscription_plans.modulos */
 const ALIAS_MAP: Record<string, FeatureFlag> = {
+  'acolhimento_jornada_v2': 'acolhimento_jornada_v2',
+  'jornada_acolhimento': 'acolhimento_jornada_v2',
+  'acolhimento_v2': 'acolhimento_jornada_v2',
   'arrecadação digital': 'digital_collection',
   'arrecadacao digital': 'digital_collection',
   'módulo financeiro': 'financial_module',
@@ -427,6 +437,7 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
     digital_signature:    tierRank >= 4,
     ead_courses:          tierRank >= 4,
     premium_events:       tierRank >= 4,
+    acolhimento_jornada_v2: false, // Desativada por padrão para todos os tiers; requer flag explícita por tenant
   };
 
   if (!plan) return resolved;
@@ -507,6 +518,31 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
     if (lower in ALIAS_MAP) {
       resolved[ALIAS_MAP[lower]] = true;
     }
+  }
+
+  // 3. Sobrescrita de Feature Flag explícita por tenant (ministry.feature_flags ou settings)
+  // Permite ativação individual por tenant independente do plano contratado
+  const tenantFlags = Array.isArray(plan.feature_flags)
+    ? plan.feature_flags
+    : typeof plan.feature_flags === 'object' && plan.feature_flags !== null
+    ? Object.keys(plan.feature_flags).filter(k => plan.feature_flags[k] === true)
+    : [];
+
+  for (const f of tenantFlags) {
+    const chave = String(f).trim().toLowerCase();
+    if (chave in resolved) {
+      resolved[chave as FeatureFlag] = true;
+    }
+    if (chave in ALIAS_MAP) {
+      resolved[ALIAS_MAP[chave]] = true;
+    }
+  }
+
+  // Suporte a flags booleanas diretas no objeto do tenant/plano
+  if (plan.acolhimento_jornada_v2 === true || plan.has_acolhimento_jornada_v2 === true) {
+    resolved.acolhimento_jornada_v2 = true;
+  } else if (plan.acolhimento_jornada_v2 === false) {
+    resolved.acolhimento_jornada_v2 = false;
   }
 
   return resolved;

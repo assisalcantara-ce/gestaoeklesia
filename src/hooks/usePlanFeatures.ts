@@ -20,6 +20,7 @@ export interface PlanFeatures {
   has_modulo_contabilidade: boolean;
   has_arrecadacao_digital: boolean;
   has_app_pastor: boolean;
+  has_acolhimento_jornada_v2: boolean;
   /** Mapa completo de Feature Flags resolvidos para o plano */
   flags: Record<FeatureFlag, boolean>;
   /** Método utilitário para checar qualquer Feature Flag */
@@ -50,6 +51,7 @@ const DEFAULT_FEATURES: PlanFeatures = {
   has_modulo_contabilidade: false,   // default fail-closed para os Planos Básico, Starter e Intermediário
   has_arrecadacao_digital: false, // default fail-closed para o Plano Básico enquanto carrega
   has_app_pastor: false,          // Liberado para Starter, Intermediário e Profissional
+  has_acolhimento_jornada_v2: false, // default desativado para todos os tenants
   flags: DEFAULT_FLAGS,
   hasFeature: (feature: FeatureFlag) => DEFAULT_FLAGS[feature] ?? false,
   subscription_status: null,
@@ -86,13 +88,13 @@ export function usePlanFeatures(): PlanFeatures {
         const query = ministryId
           ? supabase
               .from('ministries')
-              .select('plan, subscription_plan_id, subscription_status, subscription_end_date, subscription_plans(id, slug, name, price_monthly, max_users, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes, modulos)')
+              .select('plan, subscription_plan_id, subscription_status, subscription_end_date, feature_flags, subscription_plans(id, slug, name, price_monthly, max_users, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes, modulos)')
               .eq('id', ministryId)
               .limit(1)
               .maybeSingle()
           : supabase
               .from('ministries')
-              .select('plan, subscription_plan_id, subscription_status, subscription_end_date, subscription_plans(id, slug, name, price_monthly, max_users, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes, modulos)')
+              .select('plan, subscription_plan_id, subscription_status, subscription_end_date, feature_flags, subscription_plans(id, slug, name, price_monthly, max_users, has_modulo_financeiro, has_modulo_financeiro_avancado, has_modulo_eventos, has_modulo_reunioes, modulos)')
               .eq('user_id', user.id)
               .limit(1)
               .maybeSingle();
@@ -101,8 +103,8 @@ export function usePlanFeatures(): PlanFeatures {
 
         const dbPlan = (ministry as any)?.subscription_plans;
         const mergedPlan = dbPlan
-          ? { ...dbPlan, plan: (ministry as any)?.plan }
-          : { slug: (ministry as any)?.plan, plan: (ministry as any)?.plan };
+          ? { ...dbPlan, plan: (ministry as any)?.plan, feature_flags: (ministry as any)?.feature_flags }
+          : { slug: (ministry as any)?.plan, plan: (ministry as any)?.plan, feature_flags: (ministry as any)?.feature_flags };
 
         const resolvedFlags = resolvePlanFeatures(mergedPlan);
 
@@ -123,6 +125,7 @@ export function usePlanFeatures(): PlanFeatures {
             has_modulo_contabilidade: resolvedFlags.accounting_module,
             has_arrecadacao_digital: resolvedFlags.digital_collection,
             has_app_pastor: resolvedFlags.pastor_app,
+            has_acolhimento_jornada_v2: resolvedFlags.acolhimento_jornada_v2,
             flags: resolvedFlags,
             hasFeature: (feature: FeatureFlag) => resolvedFlags[feature] ?? false,
             subscription_status: (ministry as any)?.subscription_status ?? null,

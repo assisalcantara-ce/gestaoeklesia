@@ -37,7 +37,6 @@ import {
   Menu,
   X,
   LucideIcon,
-  GraduationCap,
   Network,
 } from 'lucide-react';
 
@@ -195,6 +194,7 @@ export default function Sidebar() {
     'relatorios-acolhimento': 'acolhimento',
     'cultos': 'acolhimento',
     'visitantes': 'acolhimento',
+    'discipulado': 'acolhimento',
     'configuracoes': 'configuracoes',
     'certificados': 'configuracoes',
     'config-cartas': 'configuracoes',
@@ -263,16 +263,10 @@ export default function Sidebar() {
       submenu: [
         { id: 'cultos', label: 'Cultos', path: '/secretaria/cultos', modulo: 'gestao' },
         { id: 'visitantes', label: 'Visitantes', path: '/acolhimento/visitantes', modulo: 'secretaria_local' },
+        { id: 'discipulado', label: 'Discipulado', path: '/acolhimento/discipulado', modulo: 'secretaria_local' },
         { id: 'relatorio-espiritual', label: 'Livro Espiritual', path: '/secretaria/relatorio-espiritual', modulo: 'gestao' },
         { id: 'relatorios-acolhimento', label: 'Relatórios', path: '/acolhimento/relatorios', modulo: 'gestao' },
       ],
-    },
-    {
-      id: 'discipulado',
-      label: 'Discipulado',
-      icon: GraduationCap,
-      path: '/acolhimento/discipulado',
-      modulo: 'secretaria_local',
     },
     {
       id: 'celulas',
@@ -371,7 +365,13 @@ export default function Sidebar() {
         }
       }
       const modulo = i.modulo;
-      if (modulo && !userCtx.podeAcessar(modulo)) return false;
+      if (modulo && !userCtx.podeAcessar(modulo)) {
+        // Se for um menu pai com submenu, permitir se o usuário puder acessar pelo menos um subitem
+        if (i.submenu && i.submenu.some(sub => !sub.modulo || userCtx.podeAcessar(sub.modulo))) {
+          return true;
+        }
+        return false;
+      }
       return true;
     });
 

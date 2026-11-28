@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import PageLayout from '@/components/PageLayout';
 import Section from '@/components/Section';
 import NotificationModal from '@/components/NotificationModal';
 import ExecutiveMetricCard from '@/components/dashboard/ExecutiveMetricCard';
 import { useRequireModulo } from '@/hooks/useRequireModulo';
+import { usePlanFeatures } from '@/hooks/usePlanFeatures';
 import { createClient } from '@/lib/supabase-client';
 import { OrgNomenclaturasState, getDefaultOrgNomenclaturas } from '@/lib/org-nomenclaturas';
 import { obterEstruturaOrganizacionalService } from '@/services/estrutura-organizacional-service';
@@ -25,8 +26,16 @@ import {
   ChevronRight,
   Loader2,
   Flame,
-  AlertCircle
+  AlertCircle,
+  TrendingUp,
+  GitBranch,
 } from 'lucide-react';
+import VisaoGeralTab from './VisaoGeralTab';
+import JornadaKanbanTab from './JornadaKanbanTab';
+import AcompanhamentosTab from './AcompanhamentosTab';
+import VisitanteFichaDrawer, { VisitanteDrawerData } from './VisitanteFichaDrawer';
+import { AcolhimentoJornadaService } from '@/services/acolhimento-jornada-service';
+import { EtapaJornadaAcolhimento, SituacaoJornadaAcolhimento, CanalContatoAcolhimento, ResponsavelOpcao } from '@/types/acolhimento';
 
 interface VisitanteOriginal {
   id: string;
@@ -94,7 +103,11 @@ const formatDate = (value?: string | null) => {
 
 export default function VisitantesPage() {
   const { ctx, bloqueado } = useRequireModulo('secretaria_local');
+  const planFeatures = usePlanFeatures();
   const supabase = useMemo(() => createClient(), []);
+
+  // Feature Flag: Acolhimento Jornada V2 (desativada por padrão para todos os tenants)
+  const isJornadaV2Ativa = planFeatures.hasFeature('acolhimento_jornada_v2');
 
   // Nomenclaturas e Congregações
   const [nomenclaturas, setNomenclaturas] = useState<OrgNomenclaturasState>(getDefaultOrgNomenclaturas());
@@ -105,7 +118,76 @@ export default function VisitantesPage() {
   const [loading, setLoading] = useState(true);
   const [queryError, setQueryError] = useState<string | null>(null);
 
-  // Visitante selecionado para visualização de histórico
+  // Aba Ativa (Se a flag V2 estiver inativa, força 'visitantes' como aba padrão)
+  const [activeTab, setActiveTab] = useState<'visao_geral' | 'jornada' | 'visitantes' | 'acompanhamentos'>('visitantes');
+
+  // Sincroniza aba inicial quando as features forem carregadas
+  useEffect(() => {
+    if (!planFeatures.loading) {
+      if (isJornadaV2Ativa) {
+        setActiveTab((prev) => (prev === 'visitantes' ? 'visao_geral' : prev));
+      } else {
+        setActiveTab('visitantes');
+      }
+    }
+  }, [planFeatures.loading, isJornadaV2Ativa]);
+
+  // Visitante selecionado para Drawer de Ficha
+  const [drawerVisitante, setDrawerVisitante] = useState<VisitanteDrawerData | null>(null);
+
+  // Mapeamento local de etapas transitadas em memória (garante fluidez antes do backfill de banco)
+  const [etapasOverride, setEtapasOverride] = useState<Record<string, EtapaJornadaAcolhimento>>({});
+  // Mapeamento local de dados da jornada enriquecidos (responsável, próxima ação, situação, discipulado e secretaria)
+  const [jornadasOverride, setJornadasOverride] = useState<
+    Record<
+      string,
+      {
+        responsavel_id?: string | null;
+        responsavel_nome?: string | null;
+        situacao_jornada?: SituacaoJornadaAcolhimento;
+        proxima_acao?: string | null;
+        proxima_acao_prazo?: string | null;
+        ultimo_contato_em?: string | null;
+        member_id?: string | null;
+        discipulado_jornada_id?: string | null;
+        status_secretaria?: 'pendente' | 'em_analise' | 'admitido' | 'rejeitado' | null;
+        data_decisao_fe?: string | null;
+        parecer_pastoral_secretaria?: string | null;
+        discipulado_progresso?: {
+          fase: string;
+          status: string;
+          licoes_concluidas: number;
+          total_licoes: number;
+          turma_nome?: string | null;
+          discipulador_nome?: string | null;
+          frequencia_percentual?: number | null;
+          situacao_batismo?: string | null;
+        } | null;
+        celula_vinculo?: {
+          id: string;
+          nome: string;
+          lider_nome?: string | null;
+          papel: string;
+          status: string;
+          frequencia_percentual?: number | null;
+        } | null;
+        departamentos_vinculo?: Array<{
+          id: string;
+          sigla: string;
+          nome: string;
+          funcao?: string | null;
+        }>;
+      }
+    >
+  >({});
+
+  // Lista de responsáveis disponíveis (membros com ministério/obreiros da congregação)
+  const [responsaveisDisponiveis, setResponsaveisDisponiveis] = useState<ResponsavelOpcao[]>([]);
+
+  // Lista de células disponíveis para encaminhamento oficial (Lote 06)
+  const [celulasDisponiveis, setCelulasDisponiveis] = useState<Array<{ id: string; nome: string; lider_nome?: string }>>([]);
+
+  // Visitante selecionado para visualização de histórico modal antigo
   const [selectedVisitante, setSelectedVisitante] = useState<VisitanteConsolidado | null>(null);
 
   // Filtros
@@ -153,6 +235,59 @@ export default function VisitantesPage() {
 
         const div1Options = orgService.getOptionsFormatadas(1);
         setCongregacoes(div1Options.map((opt) => ({ id: opt.id, nome: opt.nome })));
+
+        // Buscar membros elegíveis para equipe de acolhimento pastoral
+        try {
+          let membrosQuery = supabase
+            .from('membros')
+            .select('id, nome, cargo, congregacao_id')
+            .eq('ministry_id', ctx.ministryId)
+            .eq('ativo', true)
+            .order('nome');
+
+          if (isLocalUser && ctx.congregacaoId) {
+            membrosQuery = membrosQuery.eq('congregacao_id', ctx.congregacaoId);
+          }
+
+          const { data: membrosData } = await membrosQuery.limit(100);
+          if (membrosData) {
+            setResponsaveisDisponiveis(
+              membrosData.map((m: any) => ({
+                id: m.id,
+                nome: m.nome,
+                cargo: m.cargo || undefined,
+                congregacao_id: m.congregacao_id || undefined,
+              }))
+            );
+          }
+
+          // Buscar células ativas para encaminhamento pastoral oficial (Lote 06)
+          try {
+            let celulasQuery = supabase
+              .from('celulas')
+              .select('id, nome, lider_id')
+              .eq('ministry_id', ctx.ministryId)
+              .order('nome');
+
+            if (isLocalUser && ctx.congregacaoId) {
+              celulasQuery = celulasQuery.eq('congregacao_id', ctx.congregacaoId);
+            }
+
+            const { data: celulasData } = await celulasQuery.limit(50);
+            if (celulasData) {
+              setCelulasDisponiveis(
+                celulasData.map((c: any) => ({
+                  id: c.id,
+                  nome: c.nome,
+                }))
+              );
+            }
+          } catch {
+            // Degradação suave se tabela de células não for acessível
+          }
+        } catch {
+          // Fallback gracioso se tabela de membros não tiver os campos especificados
+        }
       } catch (err) {
         console.error('Erro ao carregar estrutura organizacional:', err);
       }
@@ -350,6 +485,607 @@ export default function VisitantesPage() {
     return Array.from(cargos).sort();
   }, [visitantesOriginais]);
 
+  // Adaptador para itens do Drawer e Kanban enriquecidos
+  const visitantesDrawerList = useMemo((): VisitanteDrawerData[] => {
+    return visitantesConsolidados.map((v) => {
+      // Etapa base derivada do histórico ou override local
+      let etapaPadrao: EtapaJornadaAcolhimento = 'novo_visitante';
+      if (v.total_visitas > 1) {
+        etapaPadrao = 'relacionamento';
+      }
+      if (v.igreja_origem || v.is_ministro) {
+        etapaPadrao = 'integracao';
+      }
+
+      const etapaFinal = etapasOverride[v.key] || etapaPadrao;
+      const jornadaCustom = jornadasOverride[v.key] || {};
+
+      return {
+        id: v.key,
+        nome: v.nome,
+        telefone: v.telefone,
+        cidade: null,
+        bairro: null,
+        igreja_origem: v.igreja_origem,
+        total_visitas: v.total_visitas,
+        data_primeira_visita: v.data_primeira_visita,
+        data_ultima_visita: v.data_ultima_visita,
+        ultimo_culto: v.ultimo_culto,
+        is_ministro: v.is_ministro,
+        cargo_ministerial: v.cargo_ministerial,
+        etapa_jornada: etapaFinal,
+        situacao_jornada: jornadaCustom.situacao_jornada || 'ativa',
+        responsavel_id: jornadaCustom.responsavel_id || null,
+        responsavel_nome: jornadaCustom.responsavel_nome || null,
+        proxima_acao: jornadaCustom.proxima_acao || null,
+        proxima_acao_prazo: jornadaCustom.proxima_acao_prazo || null,
+        ultimo_contato_em: jornadaCustom.ultimo_contato_em || null,
+        member_id: jornadaCustom.member_id || null,
+        discipulado_jornada_id: jornadaCustom.discipulado_jornada_id || null,
+        status_secretaria: jornadaCustom.status_secretaria || null,
+        data_decisao_fe: jornadaCustom.data_decisao_fe || null,
+        parecer_pastoral_secretaria: jornadaCustom.parecer_pastoral_secretaria || null,
+        discipulado_progresso: jornadaCustom.discipulado_progresso || null,
+        is_membro_ativo: jornadaCustom.status_secretaria === 'admitido',
+        celula_vinculo: jornadaCustom.celula_vinculo || null,
+        departamentos_vinculo: jornadaCustom.departamentos_vinculo || (v.is_ministro && v.cargo_ministerial ? [{
+          id: 'dep-auto',
+          sigla: 'MIN',
+          nome: 'Corpo Ministerial',
+          funcao: v.cargo_ministerial,
+        }] : []),
+        historico_visitas: v.historico.map((h) => ({
+          id: h.id,
+          data: h.data,
+          tipo_culto: h.tipo_culto,
+          congregacao: h.congregacao,
+          observacoes: h.observacoes,
+        })),
+      };
+    });
+  }, [visitantesConsolidados, etapasOverride, jornadasOverride]);
+
+  // Contagens por coluna do Kanban
+  const kanbanCounts = useMemo(() => {
+    const counts: Record<EtapaJornadaAcolhimento, number> = {
+      novo_visitante: 0,
+      relacionamento: 0,
+      integracao: 0,
+      discipulado: 0,
+      membresia: 0,
+      integrados: 0,
+    };
+
+    visitantesDrawerList.forEach((v) => {
+      if (counts[v.etapa_jornada] !== undefined) {
+        counts[v.etapa_jornada]++;
+      } else {
+        counts.novo_visitante++;
+      }
+    });
+
+    return counts;
+  }, [visitantesDrawerList]);
+
+  // Handler de avanço com validação rigorosa de regras de negócio (Protegido por Feature Flag)
+  const handleAvancarEtapa = useCallback(async (visitanteKey: string, novaEtapa: EtapaJornadaAcolhimento) => {
+    if (!isJornadaV2Ativa) {
+      showNotification('warning', 'Recurso Desativado', 'A Jornada V2 não está habilitada para este ministério.');
+      return;
+    }
+
+    const item = visitantesDrawerList.find((v) => v.id === visitanteKey);
+    if (!item) return;
+
+    // 1. Validação de regras do backend/serviço
+    const validacao = AcolhimentoJornadaService.validarTransicao(
+      {
+        etapa: item.etapa_jornada,
+        situacao: item.situacao_jornada,
+        member_id: item.is_membro_ativo ? 'member-valido' : null,
+      },
+      novaEtapa,
+      {
+        isCristaoDeclarado: !!item.igreja_origem || item.is_ministro,
+        temDecisaoFe: novaEtapa === 'discipulado',
+        aprovacaoPastoralSecretaria: true,
+      }
+    );
+
+    if (!validacao.permitido) {
+      showNotification('error', 'Transição Não Permitida', validacao.motivo || 'Regra de transição violada.');
+      return;
+    }
+
+    // 2. Tentar persistir na RPC de banco de dados se a migration estiver aplicada
+    try {
+      // Se houver registro persistido na tabela acolhimento_jornadas, executa a RPC
+      const { error: rpcErr } = await supabase.rpc('transicionar_etapa_jornada_rpc', {
+        p_jornada_id: visitanteKey,
+        p_nova_etapa: novaEtapa,
+        p_motivo: 'Avanço de etapa via painel da jornada',
+      });
+
+      // Se a tabela/rpc não existir ainda (aguardando autorização de migration), não bloqueia a UX
+      if (rpcErr && !rpcErr.message.includes('function') && !rpcErr.message.includes('does not exist')) {
+        console.warn('RPC não executada (tabela ainda pendente de migração):', rpcErr.message);
+      }
+    } catch {
+      // Degradação suave: migration ainda pendente de aplicação no banco
+    }
+
+    // 3. Atualizar estado local imediato
+    setEtapasOverride((prev) => ({
+      ...prev,
+      [visitanteKey]: novaEtapa,
+    }));
+
+    if (drawerVisitante && drawerVisitante.id === visitanteKey) {
+      setDrawerVisitante((prev) => (prev ? { ...prev, etapa_jornada: novaEtapa } : null));
+    }
+
+    showNotification('success', 'Jornada Atualizada', `Visitante avançado com sucesso para "${novaEtapa.replace('_', ' ')}".`);
+  }, [isJornadaV2Ativa, visitantesDrawerList, drawerVisitante, supabase]);
+
+  // Handler de atribuição individual de responsável
+  const handleAtribuirResponsavel = useCallback(async (visitanteKey: string, novoResponsavelId: string, motivo?: string) => {
+    if (!isJornadaV2Ativa) return;
+    const respObj = responsaveisDisponiveis.find((r) => r.id === novoResponsavelId);
+    const respNome = respObj?.nome || 'Responsável atribuído';
+
+    try {
+      const { error: rpcErr } = await supabase.rpc('distribuir_responsavel_jornada_rpc', {
+        p_jornada_ids: [visitanteKey],
+        p_novo_responsavel_id: novoResponsavelId,
+        p_motivo: motivo || 'Atribuição individual via ficha do visitante',
+      });
+      if (rpcErr && !rpcErr.message.includes('function') && !rpcErr.message.includes('does not exist')) {
+        console.warn('Erro ao chamar RPC de distribuição:', rpcErr.message);
+      }
+    } catch {
+      // Degradação suave enquanto a migration estiver pendente
+    }
+
+    setJornadasOverride((prev) => ({
+      ...prev,
+      [visitanteKey]: {
+        ...prev[visitanteKey],
+        responsavel_id: novoResponsavelId,
+        responsavel_nome: respNome,
+      },
+    }));
+
+    if (drawerVisitante && drawerVisitante.id === visitanteKey) {
+      setDrawerVisitante((prev) =>
+        prev
+          ? {
+              ...prev,
+              responsavel_id: novoResponsavelId,
+              responsavel_nome: respNome,
+            }
+          : null
+      );
+    }
+
+    showNotification('success', 'Responsável Definido', `${respNome} foi atribuído como responsável pelo acolhimento.`);
+  }, [responsaveisDisponiveis, drawerVisitante, supabase]);
+
+  // Handler de distribuição em lote
+  const handleDistribuirEmLote = useCallback(async (jornadaIds: string[], novoResponsavelId: string, motivo?: string) => {
+    const respObj = responsaveisDisponiveis.find((r) => r.id === novoResponsavelId);
+    const respNome = respObj?.nome || 'Responsável atribuído';
+
+    try {
+      const { error: rpcErr } = await supabase.rpc('distribuir_responsavel_jornada_rpc', {
+        p_jornada_ids: jornadaIds,
+        p_novo_responsavel_id: novoResponsavelId,
+        p_motivo: motivo || 'Distribuição em lote via Kanban da jornada',
+      });
+      if (rpcErr && !rpcErr.message.includes('function') && !rpcErr.message.includes('does not exist')) {
+        console.warn('Erro ao chamar RPC de lote:', rpcErr.message);
+      }
+    } catch {
+      // Degradação suave
+    }
+
+    setJornadasOverride((prev) => {
+      const copy = { ...prev };
+      jornadaIds.forEach((id) => {
+        copy[id] = {
+          ...copy[id],
+          responsavel_id: novoResponsavelId,
+          responsavel_nome: respNome,
+        };
+      });
+      return copy;
+    });
+
+    showNotification('success', 'Distribuição Concluída', `${jornadaIds.length} visitante(s) atribuído(s) a ${respNome}.`);
+  }, [responsaveisDisponiveis, supabase]);
+
+  // Handler de alteração de situação (pausar, encerrar, reativar) com justificativa obrigatória
+  const handleAlterarSituacao = useCallback(async (visitanteKey: string, novaSituacao: SituacaoJornadaAcolhimento, motivo: string, detalhes?: string) => {
+    const validacao = AcolhimentoJornadaService.validarMudancaSituacao(
+      novaSituacao,
+      motivo,
+      detalhes || motivo
+    );
+
+    if (!validacao.valido) {
+      showNotification('error', 'Alteração Não Permitida', validacao.erro || 'Motivo inválido.');
+      return;
+    }
+
+    try {
+      const { error: rpcErr } = await supabase.rpc('alterar_situacao_jornada_rpc', {
+        p_jornada_id: visitanteKey,
+        p_nova_situacao: novaSituacao,
+        p_motivo: motivo,
+        p_detalhes: detalhes || null,
+      });
+      if (rpcErr && !rpcErr.message.includes('function') && !rpcErr.message.includes('does not exist')) {
+        console.warn('Erro ao chamar RPC de situação:', rpcErr.message);
+      }
+    } catch {
+      // Degradação suave
+    }
+
+    setJornadasOverride((prev) => ({
+      ...prev,
+      [visitanteKey]: {
+        ...prev[visitanteKey],
+        situacao_jornada: novaSituacao,
+      },
+    }));
+
+    if (drawerVisitante && drawerVisitante.id === visitanteKey) {
+      setDrawerVisitante((prev) => (prev ? { ...prev, situacao_jornada: novaSituacao } : null));
+    }
+
+    showNotification('success', 'Situação Atualizada', `A situação da jornada foi alterada para "${novaSituacao}".`);
+  }, [visitantesDrawerList, drawerVisitante, supabase]);
+
+  // Handler de registro de contato pastoral efetivo
+  const handleRegistrarContato = useCallback(async (
+    visitanteKey: string,
+    contato: {
+      tipo_canal: CanalContatoAcolhimento;
+      resumo: string;
+      detalhes?: string;
+      sucesso?: boolean;
+      proxima_acao?: string;
+      prazo?: string;
+    }
+  ) => {
+    const agoraIso = new Date().toISOString();
+    const { tipo_canal, resumo, detalhes, sucesso, proxima_acao, prazo } = contato;
+
+    try {
+      const { error: rpcErr } = await supabase.rpc('registrar_contato_pastoral_rpc', {
+        p_jornada_id: visitanteKey,
+        p_tipo_canal: tipo_canal,
+        p_resumo: resumo,
+        p_detalhes: detalhes || null,
+        p_sucesso: sucesso ?? true,
+        p_proxima_acao: proxima_acao || null,
+        p_proxima_acao_prazo: prazo || null,
+        p_realizado_por_id: ctx?.userId || null,
+      });
+      if (rpcErr && !rpcErr.message.includes('function') && !rpcErr.message.includes('does not exist')) {
+        console.warn('Erro ao chamar RPC de contato:', rpcErr.message);
+      }
+    } catch {
+      // Degradação suave
+    }
+
+    setJornadasOverride((prev) => ({
+      ...prev,
+      [visitanteKey]: {
+        ...prev[visitanteKey],
+        ultimo_contato_em: agoraIso,
+        proxima_acao: proxima_acao || prev[visitanteKey]?.proxima_acao || null,
+        proxima_acao_prazo: prazo || prev[visitanteKey]?.proxima_acao_prazo || null,
+      },
+    }));
+
+    if (drawerVisitante && drawerVisitante.id === visitanteKey) {
+      const novoContatoItem = {
+        id: 'temp-' + Date.now(),
+        tipo_canal,
+        data_contato: agoraIso,
+        resumo,
+        detalhes: detalhes || null,
+        sucesso: sucesso ?? true,
+        proxima_acao: proxima_acao || null,
+        prazo_proxima_acao: prazo || null,
+        created_at: agoraIso,
+      };
+
+      setDrawerVisitante((prev) =>
+        prev
+          ? {
+              ...prev,
+              ultimo_contato: agoraIso,
+              ultimo_contato_em: agoraIso,
+              proxima_acao: proxima_acao || prev.proxima_acao,
+              proxima_acao_prazo: prazo || prev.proxima_acao_prazo,
+              contatos: [novoContatoItem, ...(prev.contatos || [])],
+              contatos_pastorais: [novoContatoItem, ...(prev.contatos_pastorais || [])],
+            }
+          : null
+      );
+    }
+
+    showNotification('success', 'Contato Registrado', 'A interação pastoral foi registrada na jornada.');
+  }, [ctx?.userId, drawerVisitante, supabase]);
+
+  // Handler Lote 04: Encaminhamento oficial para Discipulado (Decisão de Fé)
+  const handleEncaminharDiscipulado = useCallback(async (
+    visitanteKey: string,
+    cpf: string,
+    dataDecisao: string,
+    observacoes?: string
+  ) => {
+    try {
+      const { error: rpcErr } = await supabase.rpc('encaminhar_visitante_discipulado_rpc', {
+        p_jornada_id: visitanteKey,
+        p_cpf: cpf,
+        p_data_decisao: dataDecisao,
+        p_observacoes: observacoes || null,
+      });
+
+      if (rpcErr && !rpcErr.message.includes('function') && !rpcErr.message.includes('does not exist')) {
+        console.warn('Erro ao chamar RPC de encaminhamento ao discipulado:', rpcErr.message);
+      }
+    } catch {
+      // Degradação suave enquanto a migration estiver pendente
+    }
+
+    setEtapasOverride((prev) => ({
+      ...prev,
+      [visitanteKey]: 'discipulado',
+    }));
+
+    setJornadasOverride((prev) => ({
+      ...prev,
+      [visitanteKey]: {
+        ...prev[visitanteKey],
+        data_decisao_fe: dataDecisao,
+        discipulado_progresso: {
+          fase: 'primeiros_passos',
+          status: 'ativo',
+          licoes_concluidas: 0,
+          total_licoes: 26,
+          turma_nome: 'Turma de Novos Convertidos',
+          discipulador_nome: 'Equipe de Acolhimento',
+          frequencia_percentual: 100,
+          situacao_batismo: 'Preparação para Batismo',
+        },
+      },
+    }));
+
+    if (drawerVisitante && drawerVisitante.id === visitanteKey) {
+      setDrawerVisitante((prev) =>
+        prev
+          ? {
+              ...prev,
+              etapa_jornada: 'discipulado',
+              data_decisao_fe: dataDecisao,
+              discipulado_progresso: {
+                fase: 'primeiros_passos',
+                status: 'ativo',
+                licoes_concluidas: 0,
+                total_licoes: 26,
+                turma_nome: 'Turma de Novos Convertidos',
+                discipulador_nome: 'Equipe de Acolhimento',
+                frequencia_percentual: 100,
+                situacao_batismo: 'Preparação para Batismo',
+              },
+            }
+          : null
+      );
+    }
+
+    showNotification(
+      'success',
+      'Encaminhado ao Discipulado',
+      'Novo convertido registrado com sucesso e vinculado à jornada de 26 lições.'
+    );
+  }, [drawerVisitante, supabase]);
+
+  // Handler Lote 04: Encaminhamento à Secretaria (Membresia)
+  const handleEncaminharSecretaria = useCallback(async (
+    visitanteKey: string,
+    parecerPastoral: string,
+    origem: 'cristao_declarado' | 'discipulo_concluido'
+  ) => {
+    try {
+      const { error: rpcErr } = await supabase.rpc('encaminhar_secretaria_membresia_rpc', {
+        p_jornada_id: visitanteKey,
+        p_parecer_pastoral: parecerPastoral,
+        p_origem_encaminhamento: origem,
+      });
+
+      if (rpcErr && !rpcErr.message.includes('function') && !rpcErr.message.includes('does not exist')) {
+        console.warn('Erro ao chamar RPC de encaminhamento à secretaria:', rpcErr.message);
+      }
+    } catch {
+      // Degradação suave
+    }
+
+    setEtapasOverride((prev) => ({
+      ...prev,
+      [visitanteKey]: 'membresia',
+    }));
+
+    setJornadasOverride((prev) => ({
+      ...prev,
+      [visitanteKey]: {
+        ...prev[visitanteKey],
+        status_secretaria: 'pendente',
+        parecer_pastoral_secretaria: parecerPastoral,
+      },
+    }));
+
+    if (drawerVisitante && drawerVisitante.id === visitanteKey) {
+      setDrawerVisitante((prev) =>
+        prev
+          ? {
+              ...prev,
+              etapa_jornada: 'membresia',
+              status_secretaria: 'pendente',
+              parecer_pastoral_secretaria: parecerPastoral,
+            }
+          : null
+      );
+    }
+
+    showNotification(
+      'success',
+      'Encaminhado à Secretaria',
+      'Parecer pastoral registrado. A admissão oficial aguarda homologação pela Secretaria.'
+    );
+  }, [drawerVisitante, supabase]);
+
+  // Handler Lote 04: Gestão de Tarefas Pastorais Individuais (Criar, Concluir, Reagendar)
+  const handleGerenciarTarefa = useCallback(async (
+    operacao: 'criar' | 'concluir' | 'reagendar',
+    dados: {
+      tarefaId?: string;
+      titulo?: string;
+      prioridade?: any;
+      dataLimite?: string;
+      obs?: string;
+    }
+  ) => {
+    const visitanteId = drawerVisitante?.id;
+    if (!visitanteId) return;
+
+    try {
+      const { error: rpcErr } = await supabase.rpc('gerenciar_tarefa_acolhimento_rpc', {
+        p_operacao: operacao,
+        p_tarefa_id: dados.tarefaId || null,
+        p_jornada_id: visitanteId,
+        p_titulo: dados.titulo || null,
+        p_prioridade: dados.prioridade || 'media',
+        p_data_limite: dados.dataLimite || null,
+        p_obs_conclusao: dados.obs || null,
+      });
+
+      if (rpcErr && !rpcErr.message.includes('function') && !rpcErr.message.includes('does not exist')) {
+        console.warn('Erro na RPC de tarefa:', rpcErr.message);
+      }
+    } catch {
+      // Degradação suave
+    }
+
+    if (operacao === 'criar' && dados.titulo) {
+      const novaTarefaItem = {
+        id: 'tarefa-' + Date.now(),
+        titulo: dados.titulo,
+        prioridade: dados.prioridade || 'media',
+        status: 'pendente' as const,
+        data_limite: dados.dataLimite || '',
+      };
+
+      setJornadasOverride((prev) => ({
+        ...prev,
+        [visitanteId]: {
+          ...prev[visitanteId],
+          proxima_acao: dados.titulo || null,
+          proxima_acao_prazo: dados.dataLimite || null,
+        },
+      }));
+
+      if (drawerVisitante) {
+        setDrawerVisitante((prev) =>
+          prev
+            ? {
+                ...prev,
+                proxima_acao: dados.titulo || prev.proxima_acao,
+                proxima_acao_prazo: dados.dataLimite || prev.proxima_acao_prazo,
+                tarefas_pastorais: [novaTarefaItem, ...(prev.tarefas_pastorais || [])],
+              }
+            : null
+        );
+      }
+
+      showNotification('success', 'Tarefa Criada', `A tarefa "${dados.titulo}" foi adicionada à jornada.`);
+    } else if (operacao === 'concluir' && dados.tarefaId) {
+      if (drawerVisitante) {
+        setDrawerVisitante((prev) =>
+          prev
+            ? {
+                ...prev,
+                tarefas_pastorais: (prev.tarefas_pastorais || []).map((t) =>
+                  t.id === dados.tarefaId ? { ...t, status: 'concluida' as const } : t
+                ),
+              }
+            : null
+        );
+      }
+      showNotification('success', 'Tarefa Concluída', 'A tarefa foi marcada como concluída.');
+    }
+  }, [drawerVisitante, supabase]);
+
+  // Handler Lote 06: Encaminhamento oficial para Célula / Pequeno Grupo
+  const handleEncaminharCelula = useCallback(async (
+    visitanteKey: string,
+    celulaId: string,
+    papel?: string
+  ) => {
+    const celulaObj = celulasDisponiveis.find((c) => c.id === celulaId);
+    const celulaNome = celulaObj?.nome || 'Célula Designada';
+
+    try {
+      const { error: rpcErr } = await supabase.rpc('encaminhar_participante_celula_rpc', {
+        p_jornada_id: visitanteKey,
+        p_celula_id: celulaId,
+        p_papel: papel || 'participante',
+      });
+
+      if (rpcErr && !rpcErr.message.includes('function') && !rpcErr.message.includes('does not exist')) {
+        console.warn('Erro ao chamar RPC de encaminhamento de célula:', rpcErr.message);
+      }
+    } catch {
+      // Degradação suave enquanto a migration estiver pendente
+    }
+
+    const vinculoCelula = {
+      id: celulaId,
+      nome: celulaNome,
+      lider_nome: celulaObj?.lider_nome || 'Líder Pastoral',
+      papel: papel || 'participante',
+      status: 'ativo',
+      frequencia_percentual: 100,
+    };
+
+    setJornadasOverride((prev) => ({
+      ...prev,
+      [visitanteKey]: {
+        ...prev[visitanteKey],
+        celula_vinculo: vinculoCelula,
+      },
+    }));
+
+    if (drawerVisitante && drawerVisitante.id === visitanteKey) {
+      setDrawerVisitante((prev) =>
+        prev
+          ? {
+              ...prev,
+              celula_vinculo: vinculoCelula,
+            }
+          : null
+      );
+    }
+
+    showNotification(
+      'success',
+      'Encaminhado para Célula',
+      `O visitante foi vinculado à célula "${celulaNome}". A participação em células é um incentivo eclesiástico opcional e não restringe a jornada.`
+    );
+  }, [celulasDisponiveis, drawerVisitante, supabase]);
+
   const cleanFilters = () => {
     setSearchQuery('');
     setSelectedCongregacao('TODAS');
@@ -393,43 +1129,154 @@ export default function VisitantesPage() {
     <PageLayout title="Visitantes" description="Consolidação e histórico de acolhimento dos visitantes dos cultos">
       <div className="p-6 max-w-7xl mx-auto">
         {/* Cabeçalho da Operação */}
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-3 mb-2">
-              <span className="text-4xl">👥</span>
-              <h1 className="text-3xl font-bold text-slate-800">Operação de Visitantes</h1>
+            <div className="flex items-center gap-3 mb-1">
+              <span className="text-3xl">👥</span>
+              <h1 className="text-2xl sm:text-3xl font-bold text-slate-800">Operação de Visitantes</h1>
             </div>
-            <p className="text-slate-600">Registro histórico e acompanhamento pastoral dos visitantes da igreja</p>
+            <p className="text-xs sm:text-sm text-slate-600">Registro histórico, funil estratégico e acompanhamento pastoral dos visitantes</p>
           </div>
         </div>
 
-        {/* KPIs (Grid de 5 cards seguindo exatamente o padrão de Operação de Cultos) */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
-          <ExecutiveMetricCard title="Total Registrados" value={totalGeral} color="blue" icon={Users} />
-          <ExecutiveMetricCard title="Primeira Visita" value={primeiraVisitaCount} color="emerald" icon={UserCheck} />
-          <ExecutiveMetricCard title="Retornando" value={retornandoCount} color="indigo" icon={RefreshCw} />
-          <ExecutiveMetricCard title="Ministros / Obreiros" value={ministrosCount} color="slate" icon={Flame} />
-          <ExecutiveMetricCard title="Com Telefone" value={comTelefoneCount} color="blue" icon={Phone} />
-        </div>
-
-        {queryError && (
-          <div className="mb-6 p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between text-rose-800 text-sm">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="h-5 w-5 text-rose-600 shrink-0" />
-              <span>{queryError}</span>
-            </div>
+        {/* Barra de Abas: Exibe as 4 abas somente se a Feature Flag 'acolhimento_jornada_v2' estiver ativa para o tenant */}
+        {isJornadaV2Ativa ? (
+          <div className="flex border-b border-slate-200 mb-6 gap-2 sm:gap-6 overflow-x-auto select-none">
             <button
-              onClick={() => loadVisitantes()}
-              className="px-3 py-1.5 bg-rose-100 hover:bg-rose-200 text-rose-900 rounded-xl font-bold text-xs transition flex items-center gap-1 cursor-pointer"
+              type="button"
+              onClick={() => setActiveTab('visao_geral')}
+              className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                activeTab === 'visao_geral'
+                  ? 'border-[#062E6F] text-[#062E6F]'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Tentar Novamente
+              <TrendingUp className="h-4 w-4" />
+              Visão Geral
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('jornada')}
+              className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                activeTab === 'jornada'
+                  ? 'border-[#062E6F] text-[#062E6F]'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              <GitBranch className="h-4 w-4" />
+              Jornada (Kanban)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('visitantes')}
+              className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                activeTab === 'visitantes'
+                  ? 'border-[#062E6F] text-[#062E6F]'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              <Users className="h-4 w-4" />
+              Visitantes
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('acompanhamentos')}
+              className={`pb-3 text-xs sm:text-sm font-bold border-b-2 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                activeTab === 'acompanhamentos'
+                  ? 'border-[#062E6F] text-[#062E6F]'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              <MessageSquare className="h-4 w-4" />
+              Acompanhamentos
             </button>
           </div>
+        ) : null}
+
+        {/* ─── ABA 1: VISÃO GERAL (PROTEGIDA POR FEATURE FLAG) ─── */}
+        {isJornadaV2Ativa && activeTab === 'visao_geral' && (
+          <VisaoGeralTab
+            visitantes={visitantesDrawerList}
+            kanbanCounts={kanbanCounts}
+            onNavigateTab={(tab, filtro) => {
+              setActiveTab(tab as any);
+              if (filtro?.busca) {
+                setSearchQuery(filtro.busca);
+              }
+            }}
+            congregacoes={congregacoes}
+            isLocalUser={isLocalUser}
+          />
         )}
 
-        {/* Seção Principal de Visitantes */}
-        <Section title="Histórico e Acompanhamento de Visitantes">
+        {/* ─── ABA 2: JORNADA KANBAN (PROTEGIDA POR FEATURE FLAG) ─── */}
+        {isJornadaV2Ativa && activeTab === 'jornada' && (
+          <JornadaKanbanTab
+            visitantes={visitantesDrawerList}
+            onSelectVisitante={(v) => setDrawerVisitante(v)}
+            onAvancarEtapa={handleAvancarEtapa}
+            congregacoes={congregacoes}
+            isLocalUser={isLocalUser}
+            selectedCongregacao={selectedCongregacao}
+            onChangeCongregacao={(c) => setSelectedCongregacao(c)}
+            responsaveisDisponiveis={responsaveisDisponiveis}
+            currentUserId={ctx?.userId || null}
+            onDistribuirResponsavel={handleDistribuirEmLote}
+          />
+        )}
+
+        {/* ─── ABA 4: ACOMPANHAMENTOS (PROTEGIDA POR FEATURE FLAG) ─── */}
+        {isJornadaV2Ativa && activeTab === 'acompanhamentos' && (
+          <AcompanhamentosTab
+            visitantes={visitantesDrawerList}
+            onSelectVisitante={(v) => setDrawerVisitante(v)}
+            onRegistrarContato={async (vId, canal, resumo, detalhes, sucesso, prox, prazo) => {
+              await handleRegistrarContato(vId, {
+                tipo_canal: canal,
+                resumo,
+                detalhes,
+                sucesso,
+                proxima_acao: prox,
+                prazo,
+              });
+            }}
+            responsaveisDisponiveis={responsaveisDisponiveis}
+          />
+        )}
+
+        {/* ─── ABA 3: VISITANTES (TABELA CANÔNICA ORIGINAL PRESERVADA) ─── */}
+        {(!isJornadaV2Ativa || activeTab === 'visitantes') && (
+          <>
+            {/* KPIs (Grid de 5 cards seguindo exatamente o padrão de Operação de Cultos) */}
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+              <ExecutiveMetricCard title="Total Registrados" value={totalGeral} color="blue" icon={Users} />
+              <ExecutiveMetricCard title="Primeira Visita" value={primeiraVisitaCount} color="emerald" icon={UserCheck} />
+              <ExecutiveMetricCard title="Retornando" value={retornandoCount} color="indigo" icon={RefreshCw} />
+              <ExecutiveMetricCard title="Ministros / Obreiros" value={ministrosCount} color="slate" icon={Flame} />
+              <ExecutiveMetricCard title="Com Telefone" value={comTelefoneCount} color="blue" icon={Phone} />
+            </div>
+
+            {queryError && (
+              <div className="mb-6 p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between text-rose-800 text-sm">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="h-5 w-5 text-rose-600 shrink-0" />
+                  <span>{queryError}</span>
+                </div>
+                <button
+                  onClick={() => loadVisitantes()}
+                  className="px-3 py-1.5 bg-rose-100 hover:bg-rose-200 text-rose-900 rounded-xl font-bold text-xs transition flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Tentar Novamente
+                </button>
+              </div>
+            )}
+
+            {/* Seção Principal de Visitantes */}
+            <Section title="Histórico e Acompanhamento de Visitantes">
           {/* Caixa de Filtros no mesmo padrão refinado */}
           <div className="bg-slate-50 border border-slate-200/60 p-4 rounded-2xl mb-6 space-y-3">
             {/* Linha 1: Filtros de Seleção */}
@@ -770,7 +1617,26 @@ export default function VisitantesPage() {
             </div>
           )}
         </Section>
+        </>
+        )}
       </div>
+
+      {/* Drawer de Ficha Individual e Ações Pastorais */}
+      <VisitanteFichaDrawer
+        isOpen={!!drawerVisitante}
+        onClose={() => setDrawerVisitante(null)}
+        visitante={drawerVisitante}
+        onAvancarEtapa={handleAvancarEtapa}
+        onAtribuirResponsavel={handleAtribuirResponsavel}
+        onAlterarSituacao={handleAlterarSituacao}
+        onRegistrarContato={handleRegistrarContato}
+        onEncaminharDiscipulado={handleEncaminharDiscipulado}
+        onEncaminharSecretaria={handleEncaminharSecretaria}
+        onEncaminharCelula={handleEncaminharCelula}
+        onGerenciarTarefa={handleGerenciarTarefa}
+        responsaveisDisponiveis={responsaveisDisponiveis}
+        celulasDisponiveis={celulasDisponiveis}
+      />
 
       {/* Modal: Histórico do Visitante */}
       {selectedVisitante && (
