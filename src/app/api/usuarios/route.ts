@@ -3,6 +3,8 @@ import { buildPasswordFingerprint } from '@/lib/password-fingerprint';
 import { createServerClient } from '@/lib/supabase-server';
 import { requireFlowAuth, hasRole } from '@/lib/flows/flow-auth';
 import { mapRoleAndPermissions, resolveNivel, type NivelAcesso } from '@/lib/access-control';
+import { isPlanoJunior } from '@/lib/feature-flags';
+import { JUNIOR_ALLOWED_PROFILES, isJuniorPlanForTenant } from '@/lib/plan-permissions';
 
 // Perfis com privilégios financeiros ou administrativos que 'equipe_ti' não pode conceder, editar ou excluir
 const RESTRICTED_ROLES_FOR_TI: NivelAcesso[] = [
@@ -206,11 +208,22 @@ export async function POST(request: NextRequest) {
     // Verificar limite de usuários do plano via subscription_plans.max_users
     const { data: ministryData } = await admin
       .from('ministries')
-      .select('name, subscription_plan_id, subscription_plans(name, max_users)')
+      .select('name, plan, subscription_plan_id, subscription_plans(id, slug, name, max_users)')
       .eq('id', ministryId)
       .maybeSingle();
 
     const planData = (ministryData as any)?.subscription_plans;
+    const mergedPlan = planData
+      ? { ...planData, plan: (ministryData as any)?.plan }
+      : { slug: (ministryData as any)?.plan, plan: (ministryData as any)?.plan };
+
+    if (isPlanoJunior(mergedPlan) && !JUNIOR_ALLOWED_PROFILES.has(nivel)) {
+      return NextResponse.json(
+        { error: 'Perfil não autorizado para o plano Junior. Perfis permitidos: Administrador, Secretário Geral, Secretário Local, Tesoureiro Geral e Tesoureiro Local.' },
+        { status: 403 }
+      );
+    }
+
     const limite: number = planData?.max_users ?? 3;
     const planoNome: string = planData?.name || 'seu plano';
 
@@ -229,6 +242,13 @@ export async function POST(request: NextRequest) {
     if (isOperatorTI && RESTRICTED_ROLES_FOR_TI.includes(nivel)) {
       return NextResponse.json(
         { error: 'Equipe de TI não tem permissão para conceder perfil de Administrador ou perfis financeiros.' },
+        { status: 403 }
+      );
+    }
+
+    if (await isJuniorPlanForTenant(admin, ministryId) && !JUNIOR_ALLOWED_PROFILES.has(nivel)) {
+      return NextResponse.json(
+        { error: 'Perfil não autorizado para o plano Junior.' },
         { status: 403 }
       );
     }
@@ -371,6 +391,13 @@ export async function PUT(request: NextRequest) {
           );
         }
       }
+    }
+
+    if (await isJuniorPlanForTenant(admin, ministryId) && !JUNIOR_ALLOWED_PROFILES.has(nivel)) {
+      return NextResponse.json(
+        { error: 'Perfil não autorizado para o plano Junior.' },
+        { status: 403 }
+      );
     }
 
     const roleConfig = mapRoleAndPermissions(nivel);

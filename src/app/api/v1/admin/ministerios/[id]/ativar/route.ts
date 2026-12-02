@@ -25,7 +25,7 @@ export async function POST(
       return NextResponse.json({ error: 'Apenas ativação direta é permitida nesta entrega' }, { status: 400 })
     }
 
-    if (!planSlug || !['starter', 'intermediario', 'profissional'].includes(planSlug)) {
+    if (!planSlug || !['junior', 'basic', 'starter', 'intermediario', 'profissional'].includes(planSlug)) {
       return NextResponse.json({ error: 'Plano inválido selecionado' }, { status: 400 })
     }
 

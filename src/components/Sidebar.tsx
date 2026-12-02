@@ -5,6 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { createClient } from '@/lib/supabase-client';
 import { usePlanFeatures } from '@/hooks/usePlanFeatures';
+import { JUNIOR_ALLOWED_MENU_IDS, JUNIOR_ALLOWED_SUBMENU_IDS } from '@/lib/plan-permissions';
 import { FeatureFlag } from '@/lib/feature-flags';
 import EbdSidebarMenu, { ALL_EBD_IDS } from '@/components/EbdSidebarMenu';
 import { useUserContext } from '@/hooks/useUserContext';
@@ -351,6 +352,14 @@ export default function Sidebar() {
       if (planFeatures.loading || userCtx.loading) {
         return !['tesouraria', 'financeiro', 'eventos', 'reunioes', 'auditoria', 'usuarios', 'agenda', 'ebd', 'missoes', 'funcionarios', 'comissao', 'comissoes', 'consagracao', 'apresentacao-criancas', 'presidencia', 'presidencia-geral', 'consolidado-financeiro', 'prestacao-contas', 'prestacao-contas-oficial', 'auditoria-financeira', 'conselho-fiscal'].includes(i.id);
       }
+      // Falha na resolução do plano: fail-closed (não trata como Junior nem Basic)
+      if (!planFeatures.plan_resolved) {
+        return ['dashboard', 'suporte'].includes(i.id);
+      }
+      // Plano Junior válido: apenas os 7 menus autorizados
+      if (planFeatures.is_junior && !JUNIOR_ALLOWED_MENU_IDS.has(i.id)) {
+        return false;
+      }
       if (i.featureFlag && !planFeatures.hasFeature(i.featureFlag)) return false;
       if (i.id === 'tesouraria' && !planFeatures.has_modulo_financeiro) return false;
       if (i.id === 'financeiro' && !planFeatures.has_modulo_financeiro_avancado) return false;
@@ -594,6 +603,11 @@ export default function Sidebar() {
                     })
                     .filter((sub) => !sub.featureFlag || planFeatures.hasFeature(sub.featureFlag))
                     .filter((sub) => !sub.planFeature || (planFeatures as any)[sub.planFeature])
+                    .filter((sub) => {
+                      if (!planFeatures.plan_resolved || !planFeatures.is_junior) return true;
+                      const allowed = JUNIOR_ALLOWED_SUBMENU_IDS[item.id];
+                      return allowed ? allowed.has(sub.id) : false;
+                    })
                     .map((submenu) => {
                       const isSubActive = activeMenu === submenu.id;
                       return (

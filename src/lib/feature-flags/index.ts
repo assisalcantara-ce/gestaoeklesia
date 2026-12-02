@@ -257,6 +257,8 @@ const ALIAS_MAP: Record<string, FeatureFlag> = {
   'arrecadacao digital': 'digital_collection',
   'módulo financeiro': 'financial_module',
   'tesouraria': 'financial_module',
+  'tesouraria i': 'financial_module',
+  'tesouraria ii': 'financial_module',
   'financeiro avançado': 'advanced_finance',
   'módulo de eventos': 'events_module',
   'eventos': 'events_module',
@@ -327,10 +329,31 @@ const ALIAS_MAP: Record<string, FeatureFlag> = {
 };
 
 /**
- * Determina o nível de capacidade do plano (Tier 0 a 4) sem acoplamento a nomes fixos de slugs.
+ * Identifica explicitamente se o plano corresponde ao plano comercial Junior.
+ */
+export function isPlanoJunior(plan?: any): boolean {
+  if (!plan) return false;
+  const slug = String(plan.slug ?? plan.plan ?? '').toLowerCase().trim();
+  const name = String(plan.name ?? '').toLowerCase().trim();
+  const id = String(plan.id ?? plan.subscription_plan_id ?? '').toLowerCase().trim();
+  return (
+    id === 'b958c5c1-24dc-40b2-9b89-6e576055d288' ||
+    slug === 'junior' ||
+    slug.includes('junior') ||
+    name.includes('junior')
+  );
+}
+
+/**
+ * Determina o nível de capacidade do plano (Tier -1 a 4) sem acoplamento a nomes fixos de slugs.
+ * -1 = plano ausente/inválido (fail-closed) ou Junior (classificação explícita independente).
  */
 export function getPlanTierRank(plan?: any): number {
-  if (!plan) return 0; // Básico por padrão se nulo
+  if (!plan) return -1;
+
+  if (isPlanoJunior(plan)) {
+    return -1;
+  }
 
   const modulosList: string[] = Array.isArray(plan.modulos)
     ? plan.modulos.map((m: string) => String(m).toLowerCase().trim())
@@ -525,10 +548,11 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
     );
 
   // ─── Acolhimento — Regras Comerciais Definitivas ─────────────────────────
-  // Junior: sem Acolhimento (bloqueia o valor padrão do tier)
+  // Junior: sem Acolhimento (bloqueia o valor padrão do tier), mas possui Tesouraria I legítima
   if (isJunior) {
     resolved.acolhimento_basico = false;
     resolved.acolhimento_jornada_v2 = false;
+    resolved.financial_module = true;
   }
   // Basic: Acolhimento I apenas (recepção, cultos, visitantes, QR Code, bot, histórico, Livro Espiritual, relatórios)
   //        Acolhimento II BLOQUEADO COMERCIALMENTE — nenhuma flag de tenant pode sobrepor.
@@ -547,7 +571,7 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
   }
 
   // 2. Sobrescritas por colunas explícitas no banco (se presentes)
-  if (typeof plan.has_modulo_financeiro === 'boolean') resolved.financial_module = plan.has_modulo_financeiro;
+  if (typeof plan.has_modulo_financeiro === 'boolean' && !isJunior) resolved.financial_module = plan.has_modulo_financeiro;
   if (typeof plan.has_modulo_financeiro_avancado === 'boolean') resolved.advanced_finance = plan.has_modulo_financeiro_avancado;
   if (typeof plan.has_modulo_eventos === 'boolean') {
     // [TEMPORÁRIO PARA TESTES]: Se a liberação provisória estiver ativa e o tenant pertencer ao 3º plano comercial (Intermediário),

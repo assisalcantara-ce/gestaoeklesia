@@ -56,15 +56,10 @@ function buildPlanModuleList(plan: PlanoDB, allPlans: PlanoDB[]): string[] {
     return INTERMEDIARIO_OFFICIAL_MODULES;
   }
 
-  // Se for o Júnior, retorna exclusivamente seus módulos oficiais cadastrados
+  // Se for o Júnior, utiliza os módulos oficiais cadastrados em subscription_plans
   if (slug === 'junior') {
-    return [
-      'Secretaria I',
-      'Tesouraria I',
-      'Geolocalização',
-      'Auditoria',
-      'Suporte Incluso',
-    ];
+    const dbModulos = Array.isArray(plan.modulos) ? plan.modulos.filter((m) => !m.startsWith('+ Todos do')) : [];
+    if (dbModulos.length > 0) return dbModulos;
   }
 
   // Para outros planos (Basic, Starter, Profissional), resolve a lista completa desmembrando "+ Todos do..."

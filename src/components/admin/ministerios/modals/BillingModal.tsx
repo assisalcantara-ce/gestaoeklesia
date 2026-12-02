@@ -115,6 +115,8 @@ export default function BillingModal({
                   onChange={(e) => setBillingPlan(e.target.value)}
                   className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-blue-500"
                 >
+                  <option value="junior">Junior</option>
+                  <option value="basic">Basic</option>
                   <option value="starter">Starter</option>
                   <option value="intermediario">Intermediário</option>
                   <option value="profissional">Profissional</option>

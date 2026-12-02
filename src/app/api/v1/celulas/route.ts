@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveTenantAuth } from '@/lib/tenant-auth';
 import { temAcesso, temAcessoEscrita } from '@/lib/access-control';
+import { isJuniorPlanForTenant } from '@/lib/plan-permissions';
 import { CelulasService } from '@/services/celulas-service';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,14 @@ export async function GET(request: NextRequest) {
   }
 
   const { admin, ministryId, nivel, congregacaoId } = ctx;
+
+  if (await isJuniorPlanForTenant(admin, ministryId)) {
+    return NextResponse.json({ error: 'Módulo de Células indisponível para o plano Junior.' }, { status: 403 });
+  }
+
+  if (await isJuniorPlanForTenant(admin, ministryId)) {
+    return NextResponse.json({ error: 'Módulo de Células indisponível para o plano Junior.' }, { status: 403 });
+  }
 
   if (!temAcesso(nivel, 'celulas') && !temAcesso(nivel, 'secretaria') && !temAcesso(nivel, 'secretaria_local')) {
     return NextResponse.json({ error: 'Acesso negado ao módulo de Células.' }, { status: 403 });
@@ -62,6 +71,10 @@ export async function POST(request: NextRequest) {
   }
 
   const { admin, ministryId, nivel, congregacaoId } = ctx;
+
+  if (await isJuniorPlanForTenant(admin, ministryId)) {
+    return NextResponse.json({ error: 'Módulo de Células indisponível para o plano Junior.' }, { status: 403 });
+  }
 
   if (!temAcessoEscrita(nivel, 'celulas') && !temAcessoEscrita(nivel, 'secretaria') && !temAcessoEscrita(nivel, 'secretaria_local')) {
     return NextResponse.json({ error: 'Você não tem permissão para cadastrar células.' }, { status: 403 });

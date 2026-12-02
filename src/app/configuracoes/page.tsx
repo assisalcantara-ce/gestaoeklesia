@@ -1023,6 +1023,8 @@ function PlanoContent({ onNotification }: { onNotification: (title: string, mess
   };
 
   const buildModulos = (plan: SubscriptionPlan): string[] => {
+    const dbModulos = Array.isArray((plan as any).modulos) ? (plan as any).modulos : [];
+    if (dbModulos.length > 0) return dbModulos;
     const normalizeKey = (v: string) =>
       v.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
     const key = normalizeKey(plan.slug || plan.name || '');

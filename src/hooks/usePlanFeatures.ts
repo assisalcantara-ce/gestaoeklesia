@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase-client';
-import { FeatureFlag, resolvePlanFeatures } from '@/lib/feature-flags';
+import { FeatureFlag, isPlanoJunior, resolvePlanFeatures } from '@/lib/feature-flags';
 
 export interface PlanFeatures {
   has_modulo_financeiro: boolean;
@@ -32,6 +32,10 @@ export interface PlanFeatures {
   subscription_status: string | null;
   /** Data de término da assinatura ou do trial */
   subscription_end_date: string | null;
+  /** true quando o plano é explicitamente o plano Junior */
+  is_junior: boolean;
+  /** true quando o plano do tenant foi resolvido com sucesso (distingue plano válido de falha) */
+  plan_resolved: boolean;
   /** true enquanto carrega, false quando resolvido */
   loading: boolean;
 }
@@ -39,10 +43,10 @@ export interface PlanFeatures {
 const DEFAULT_FLAGS = resolvePlanFeatures(null);
 
 const DEFAULT_FEATURES: PlanFeatures = {
-  has_modulo_financeiro: true,
+  has_modulo_financeiro: false,
   has_modulo_financeiro_avancado: false,
   has_modulo_eventos: false,
-  has_modulo_reunioes: true,
+  has_modulo_reunioes: false,
   has_modulo_agenda: false,
   has_modulo_ebd: false,          // default fail-closed para o Plano Básico enquanto carrega
   has_modulo_missoes: false,     // default fail-closed para o Plano Básico enquanto carrega
@@ -60,6 +64,8 @@ const DEFAULT_FEATURES: PlanFeatures = {
   hasFeature: (feature: FeatureFlag) => DEFAULT_FLAGS[feature] ?? false,
   subscription_status: null,
   subscription_end_date: null,
+  is_junior: false,
+  plan_resolved: false,
   loading: true,
 };
 
@@ -103,7 +109,12 @@ export function usePlanFeatures(): PlanFeatures {
               .limit(1)
               .maybeSingle();
 
-        const { data: ministry } = await query;
+        const { data: ministry, error } = await query;
+
+        if (error || !ministry) {
+          if (!cancelled) setFeatures({ ...DEFAULT_FEATURES, loading: false });
+          return;
+        }
 
         const dbPlan = (ministry as any)?.subscription_plans;
         const mergedPlan = dbPlan
@@ -135,6 +146,8 @@ export function usePlanFeatures(): PlanFeatures {
             hasFeature: (feature: FeatureFlag) => resolvedFlags[feature] ?? false,
             subscription_status: (ministry as any)?.subscription_status ?? null,
             subscription_end_date: (ministry as any)?.subscription_end_date ?? null,
+            is_junior: isPlanoJunior(mergedPlan),
+            plan_resolved: true,
             loading: false,
           });
         }

@@ -31,8 +31,12 @@ export default function PlanoPage() {
   const planosDisponiveis = Object.values(PLANOS_DISPONIBLES);
   const planoAtual = PLANOS_DISPONIBLES[planoAtualId] || PLANOS_DISPONIBLES.starter;
 
-  const getPlanLabel = (planId: PlanType) => {
+  const getPlanLabel = (planId: PlanType | string) => {
     switch (planId) {
+      case 'junior':
+        return 'Junior';
+      case 'basic':
+        return 'Basic';
       case 'intermediario':
         return 'Intermediário';
       case 'profissional':

@@ -8,6 +8,8 @@ import { useRequireModulo } from '@/hooks/useRequireModulo';
 import { createClient } from '@/lib/supabase-client';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { useUserContext } from '@/hooks/useUserContext';
+import { usePlanFeatures } from '@/hooks/usePlanFeatures';
+import { JUNIOR_ALLOWED_PROFILES } from '@/lib/plan-permissions';
 import { type NivelAcesso as NivelAcessoRole } from '@/lib/access-control';
 
 interface Usuario {
@@ -46,6 +48,7 @@ export default function UsuariosPage() {
   const { bloqueado } = useRequireModulo('usuarios');
   const userCtx = useUserContext();
   const supabase = useMemo(() => createClient(), []);
+  const planFeatures = usePlanFeatures();
   const { registrarAcao } = useAuditLog();
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [usuariosLoading, setUsuariosLoading] = useState(true);
@@ -299,11 +302,20 @@ export default function UsuariosPage() {
 
       const { data: row } = await supabase
         .from('ministries')
-        .select('subscription_plan_id, subscription_plans(max_users)')
+        .select('plan, subscription_plan_id, subscription_plans(max_users, additional_admin_users_per_church)')
         .eq('id', ministryId)
         .maybeSingle();
 
-      const maxUsers = (row as any)?.subscription_plans?.max_users;
+      const sp = (row as any)?.subscription_plans;
+      let maxUsers = sp?.max_users;
+      if (typeof maxUsers !== 'number' && (row as any)?.plan) {
+        const { data: fallbackPlan } = await supabase
+          .from('subscription_plans')
+          .select('max_users')
+          .eq('slug', (row as any).plan)
+          .maybeSingle();
+        maxUsers = fallbackPlan?.max_users;
+      }
       if (typeof maxUsers === 'number') setMaxUsuarios(maxUsers);
     };
     resolveMaxUsuarios();
@@ -660,7 +672,10 @@ export default function UsuariosPage() {
 
           {/* Níveis de Acesso */}
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-4 mb-6">
-            {nivelAcessoInfo.filter(n => !n.legacy).map(nivel => {
+            {nivelAcessoInfo
+              .filter(n => !n.legacy)
+              .filter(n => !planFeatures.plan_resolved || !planFeatures.is_junior || JUNIOR_ALLOWED_PROFILES.has(n.id))
+              .map(nivel => {
               const count = getCountByLevel(nivel.id);
               const isSelected = filtroNivel === nivel.id;
               return (
@@ -734,6 +749,7 @@ export default function UsuariosPage() {
                   .filter(cat => !(userCtx.nivel === 'equipe_ti' && cat === 'Tesouraria'))
                   .map((cat) => {
                   const items = nivelAcessoInfo.filter(n => {
+                    if (planFeatures.plan_resolved && planFeatures.is_junior && !JUNIOR_ALLOWED_PROFILES.has(n.id)) return false;
                     if (n.legacy) return false;
                     if (n.categoria !== cat) return false;
                     if (userCtx.nivel === 'equipe_ti' && (n.id === 'administrador' || n.categoria === 'Tesouraria')) return false;
@@ -1082,6 +1098,8 @@ export default function UsuariosPage() {
                         .filter(cat => !(userCtx.nivel === 'equipe_ti' && cat === 'Tesouraria'))
                         .map((cat) => {
                           const items = nivelAcessoInfo.filter(n => {
+                            if (planFeatures.plan_resolved && planFeatures.is_junior && !JUNIOR_ALLOWED_PROFILES.has(n.id)) return false;
+                    if (planFeatures.plan_resolved && planFeatures.is_junior && !JUNIOR_ALLOWED_PROFILES.has(n.id)) return false;
                             if (n.categoria !== cat) return false;
                             if (n.legacy && editData.nivel !== n.id) return false;
                             if (userCtx.nivel === 'equipe_ti' && (n.id === 'administrador' || n.categoria === 'Tesouraria')) return false;
