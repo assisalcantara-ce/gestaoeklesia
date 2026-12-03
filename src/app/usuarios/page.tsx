@@ -9,7 +9,7 @@ import { createClient } from '@/lib/supabase-client';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { useUserContext } from '@/hooks/useUserContext';
 import { usePlanFeatures } from '@/hooks/usePlanFeatures';
-import { JUNIOR_ALLOWED_PROFILES } from '@/lib/plan-permissions';
+import { JUNIOR_ALLOWED_PROFILES, BASIC_ALLOWED_PROFILES } from '@/lib/plan-permissions';
 import { type NivelAcesso as NivelAcessoRole } from '@/lib/access-control';
 
 interface Usuario {
@@ -675,6 +675,7 @@ export default function UsuariosPage() {
             {nivelAcessoInfo
               .filter(n => !n.legacy)
               .filter(n => !planFeatures.plan_resolved || !planFeatures.is_junior || JUNIOR_ALLOWED_PROFILES.has(n.id))
+              .filter(n => !planFeatures.plan_resolved || !planFeatures.is_basic || BASIC_ALLOWED_PROFILES.has(n.id))
               .map(nivel => {
               const count = getCountByLevel(nivel.id);
               const isSelected = filtroNivel === nivel.id;
@@ -750,6 +751,7 @@ export default function UsuariosPage() {
                   .map((cat) => {
                   const items = nivelAcessoInfo.filter(n => {
                     if (planFeatures.plan_resolved && planFeatures.is_junior && !JUNIOR_ALLOWED_PROFILES.has(n.id)) return false;
+                    if (planFeatures.plan_resolved && planFeatures.is_basic && !BASIC_ALLOWED_PROFILES.has(n.id)) return false;
                     if (n.legacy) return false;
                     if (n.categoria !== cat) return false;
                     if (userCtx.nivel === 'equipe_ti' && (n.id === 'administrador' || n.categoria === 'Tesouraria')) return false;
@@ -1099,7 +1101,10 @@ export default function UsuariosPage() {
                         .map((cat) => {
                           const items = nivelAcessoInfo.filter(n => {
                             if (planFeatures.plan_resolved && planFeatures.is_junior && !JUNIOR_ALLOWED_PROFILES.has(n.id)) return false;
+                            if (planFeatures.plan_resolved && planFeatures.is_basic && !BASIC_ALLOWED_PROFILES.has(n.id)) return false;
+                    if (planFeatures.plan_resolved && planFeatures.is_basic && !BASIC_ALLOWED_PROFILES.has(n.id)) return false;
                     if (planFeatures.plan_resolved && planFeatures.is_junior && !JUNIOR_ALLOWED_PROFILES.has(n.id)) return false;
+                    if (planFeatures.plan_resolved && planFeatures.is_basic && !BASIC_ALLOWED_PROFILES.has(n.id)) return false;
                             if (n.categoria !== cat) return false;
                             if (n.legacy && editData.nivel !== n.id) return false;
                             if (userCtx.nivel === 'equipe_ti' && (n.id === 'administrador' || n.categoria === 'Tesouraria')) return false;

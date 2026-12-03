@@ -556,9 +556,12 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
   }
   // Basic: Acolhimento I apenas (recepção, cultos, visitantes, QR Code, bot, histórico, Livro Espiritual, relatórios)
   //        Acolhimento II BLOQUEADO COMERCIALMENTE — nenhuma flag de tenant pode sobrepor.
+  //        Tesouraria I e Apresentação de Crianças (Secretaria II) liberadas por contrato.
   if (isBasic) {
     resolved.acolhimento_basico = true;
     resolved.acolhimento_jornada_v2 = false; // bloqueio comercial definitivo — imutável por flag
+    resolved.financial_module = true;
+    resolved.kids_module = true;
   }
   // Starter e superiores: Acolhimento II completo por plano (inclui Acolhimento I implicitamente)
   if (!isJunior && !isBasic && tierRank >= 1) {
@@ -571,7 +574,7 @@ export function resolvePlanFeatures(plan?: any): Record<FeatureFlag, boolean> {
   }
 
   // 2. Sobrescritas por colunas explícitas no banco (se presentes)
-  if (typeof plan.has_modulo_financeiro === 'boolean' && !isJunior) resolved.financial_module = plan.has_modulo_financeiro;
+  if (typeof plan.has_modulo_financeiro === 'boolean' && !isJunior && !isBasic) resolved.financial_module = plan.has_modulo_financeiro;
   if (typeof plan.has_modulo_financeiro_avancado === 'boolean') resolved.advanced_finance = plan.has_modulo_financeiro_avancado;
   if (typeof plan.has_modulo_eventos === 'boolean') {
     // [TEMPORÁRIO PARA TESTES]: Se a liberação provisória estiver ativa e o tenant pertencer ao 3º plano comercial (Intermediário),

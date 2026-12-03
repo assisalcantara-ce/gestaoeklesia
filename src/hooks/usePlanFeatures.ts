@@ -34,6 +34,8 @@ export interface PlanFeatures {
   subscription_end_date: string | null;
   /** true quando o plano é explicitamente o plano Junior */
   is_junior: boolean;
+  /** true quando o plano é explicitamente o plano Basic */
+  is_basic: boolean;
   /** true quando o plano do tenant foi resolvido com sucesso (distingue plano válido de falha) */
   plan_resolved: boolean;
   /** true enquanto carrega, false quando resolvido */
@@ -65,6 +67,7 @@ const DEFAULT_FEATURES: PlanFeatures = {
   subscription_status: null,
   subscription_end_date: null,
   is_junior: false,
+  is_basic: false,
   plan_resolved: false,
   loading: true,
 };
@@ -147,6 +150,13 @@ export function usePlanFeatures(): PlanFeatures {
             subscription_status: (ministry as any)?.subscription_status ?? null,
             subscription_end_date: (ministry as any)?.subscription_end_date ?? null,
             is_junior: isPlanoJunior(mergedPlan),
+            is_basic: !isPlanoJunior(mergedPlan) && (
+              String(mergedPlan?.id ?? mergedPlan?.subscription_plan_id ?? '').toLowerCase().trim() === '187a57b1-b4cb-4f40-8517-6527df1d10c4' ||
+              String(mergedPlan?.slug ?? mergedPlan?.plan ?? '').toLowerCase().trim().includes('basic') ||
+              String(mergedPlan?.slug ?? mergedPlan?.plan ?? '').toLowerCase().trim().includes('basico') ||
+              String(mergedPlan?.name ?? '').toLowerCase().trim().includes('basic') ||
+              String(mergedPlan?.name ?? '').toLowerCase().trim().includes('básico')
+            ),
             plan_resolved: true,
             loading: false,
           });

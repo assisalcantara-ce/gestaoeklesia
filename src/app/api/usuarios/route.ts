@@ -4,7 +4,7 @@ import { createServerClient } from '@/lib/supabase-server';
 import { requireFlowAuth, hasRole } from '@/lib/flows/flow-auth';
 import { mapRoleAndPermissions, resolveNivel, type NivelAcesso } from '@/lib/access-control';
 import { isPlanoJunior } from '@/lib/feature-flags';
-import { JUNIOR_ALLOWED_PROFILES, isJuniorPlanForTenant } from '@/lib/plan-permissions';
+import { JUNIOR_ALLOWED_PROFILES, BASIC_ALLOWED_PROFILES, isJuniorPlanForTenant, isBasicPlanForTenant } from '@/lib/plan-permissions';
 
 // Perfis com privilégios financeiros ou administrativos que 'equipe_ti' não pode conceder, editar ou excluir
 const RESTRICTED_ROLES_FOR_TI: NivelAcesso[] = [
@@ -224,6 +224,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (await isBasicPlanForTenant(admin, ministryId) && !BASIC_ALLOWED_PROFILES.has(nivel)) {
+      return NextResponse.json(
+        { error: 'Perfil não autorizado para o plano Basic.' },
+        { status: 403 }
+      );
+    }
+
     const limite: number = planData?.max_users ?? 3;
     const planoNome: string = planData?.name || 'seu plano';
 
@@ -249,6 +256,13 @@ export async function POST(request: NextRequest) {
     if (await isJuniorPlanForTenant(admin, ministryId) && !JUNIOR_ALLOWED_PROFILES.has(nivel)) {
       return NextResponse.json(
         { error: 'Perfil não autorizado para o plano Junior.' },
+        { status: 403 }
+      );
+    }
+
+    if (await isBasicPlanForTenant(admin, ministryId) && !BASIC_ALLOWED_PROFILES.has(nivel)) {
+      return NextResponse.json(
+        { error: 'Perfil não autorizado para o plano Basic.' },
         { status: 403 }
       );
     }
@@ -396,6 +410,13 @@ export async function PUT(request: NextRequest) {
     if (await isJuniorPlanForTenant(admin, ministryId) && !JUNIOR_ALLOWED_PROFILES.has(nivel)) {
       return NextResponse.json(
         { error: 'Perfil não autorizado para o plano Junior.' },
+        { status: 403 }
+      );
+    }
+
+    if (await isBasicPlanForTenant(admin, ministryId) && !BASIC_ALLOWED_PROFILES.has(nivel)) {
+      return NextResponse.json(
+        { error: 'Perfil não autorizado para o plano Basic.' },
         { status: 403 }
       );
     }

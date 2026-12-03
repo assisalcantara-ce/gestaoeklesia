@@ -207,3 +207,111 @@ export function isRouteAllowedForJunior(pathname: string): boolean {
     (prefix) => clean === prefix || clean.startsWith(prefix + '/')
   );
 }
+
+/**
+ * Matriz oficial de menus, submenus, perfis e rotas autorizados para o plano Basic.
+ */
+export const BASIC_ALLOWED_MENU_IDS = new Set([
+  'dashboard',
+  'secretaria',
+  'tesouraria',
+  'acolhimento',
+  'patrimonio',
+  'achados-perdidos',
+  'geolocalizacao',
+  'auditoria',
+  'suporte',
+  'configuracoes',
+]);
+
+export const BASIC_ALLOWED_SUBMENU_IDS: Record<string, Set<string>> = {
+  secretaria: new Set([
+    'estrutura-hierarquica',
+    'membros',
+    'departamentos',
+    'apresentacao-criancas',
+    'batismo-aguas',
+    'casamento',
+    'cartas',
+    'sorteios',
+  ]),
+  acolhimento: new Set([
+    'cultos',
+    'visitantes',
+    'relatorio-espiritual',
+    'relatorios-acolhimento',
+  ]),
+  configuracoes: new Set(['config-geral', 'config-cartoes', 'usuarios']),
+};
+
+export const BASIC_ALLOWED_PROFILES = new Set([
+  'administrador',
+  'secretario_geral',
+  'secretaria_local',
+  'auxiliar_secretaria',
+  'tesoureiro_geral',
+  'tesouraria_local',
+]);
+
+const BASIC_ALLOWED_ROUTE_PREFIXES = [
+  '/dashboard',
+  '/secretaria/estrutura-hierarquica',
+  '/secretaria/membros',
+  '/secretaria/departamentos',
+  '/secretaria/apresentacao-criancas',
+  '/secretaria/batismo-aguas',
+  '/secretaria/casamento',
+  '/secretaria/cartas',
+  '/secretaria/sorteios',
+  '/secretaria/cultos',
+  '/secretaria/relatorio-espiritual',
+  '/secretaria/achados-perdidos',
+  '/acolhimento/visitantes',
+  '/acolhimento/relatorios',
+  '/tesouraria',
+  '/patrimonio',
+  '/geolocalizacao',
+  '/auditoria',
+  '/suporte',
+  '/configuracoes/cartoes',
+  '/usuarios',
+];
+
+export function isRouteAllowedForBasic(pathname: string): boolean {
+  const clean = pathname.split('?')[0].replace(/\/+$/, '') || '/';
+  if (clean === '/configuracoes' || clean === '/secretaria') return true;
+  if (clean.startsWith('/secretaria/cartas/pedidos')) return false;
+  return BASIC_ALLOWED_ROUTE_PREFIXES.some(
+    (prefix) => clean === prefix || clean.startsWith(prefix + '/')
+  );
+}
+
+export async function isBasicPlanForTenant(
+  adminClient: SupabaseClient,
+  ministryId: string
+): Promise<boolean> {
+  if (!ministryId) return false;
+  const { data: ministry, error } = await adminClient
+    .from('ministries')
+    .select('plan, subscription_plan_id, subscription_plans(id, slug, name)')
+    .eq('id', ministryId)
+    .maybeSingle();
+
+  if (error || !ministry) return false;
+
+  const planObj = (ministry as any)?.subscription_plans;
+  const id = String(planObj?.id ?? (ministry as any)?.subscription_plan_id ?? '').toLowerCase().trim();
+  const slug = String(planObj?.slug ?? (ministry as any)?.plan ?? '').toLowerCase().trim();
+  const name = String(planObj?.name ?? '').toLowerCase().trim();
+
+  if (isPlanoJunior({ id, slug, name })) return false;
+  return (
+    id === '187a57b1-b4cb-4f40-8517-6527df1d10c4' ||
+    slug === 'basic' ||
+    slug === 'basico' ||
+    slug.includes('basic') ||
+    slug.includes('basico') ||
+    name.includes('basic') ||
+    name.includes('básico')
+  );
+}
