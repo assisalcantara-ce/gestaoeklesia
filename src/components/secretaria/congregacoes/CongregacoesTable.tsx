@@ -132,12 +132,12 @@ export default function CongregacoesTable({
       <div className="space-y-4">
         {/* Mobile Cards */}
         <div className="md:hidden space-y-3">
-          {divisoes1.length === 0 ? (
+          {divisoes3.length === 0 ? (
             <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 text-center text-slate-500 font-medium">
               Nenhuma {nomeD1} cadastrada
             </div>
           ) : (
-            divisoes1.map(cg => {
+            divisoes3.map(cg => {
               const campo = d2Enabled && cg.campo_id
                 ? divisoes2.find(c => c.id === cg.campo_id) || null
                 : null;
@@ -204,14 +204,14 @@ export default function CongregacoesTable({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {divisoes1.length === 0 ? (
+                {divisoes3.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-5 py-8 text-center text-slate-500 font-medium">
                       Nenhuma {nomeD1} cadastrada
                     </td>
                   </tr>
                 ) : (
-                  divisoes1.map(cg => {
+                  divisoes3.map(cg => {
                     const campo = d2Enabled && cg.campo_id
                       ? divisoes2.find(c => c.id === cg.campo_id) || null
                       : null;
@@ -291,7 +291,7 @@ export default function CongregacoesTable({
                   <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 bg-slate-50/80 p-3 rounded-xl border border-slate-100">
                     <p><span className="font-semibold text-slate-800">Responsável:</span> {c.pastor_nome || '—'}</p>
                     <p><span className="font-semibold text-slate-800">Município:</span> {c.municipio || '—'}</p>
-                    <p><span className="font-semibold text-slate-800">Qtd. {nomeD1}s:</span> {qtdCongregacoes}</p>
+                    <p><span className="font-semibold text-slate-800">Qtd. {(() => { const u = (nomeD1 || '').trim(); if (u.toUpperCase().endsWith('ÃO')) return u.slice(0, -2) + (u === u.toUpperCase() ? 'ÕES' : 'ões'); if (u.toUpperCase().endsWith('S')) return u; return u + 's'; })()}:</span> {qtdCongregacoes}</p>
                     <p><span className="font-semibold text-slate-800">Sede:</span> {c.is_sede ? 'Sim' : 'Não'}</p>
                   </div>
                   <div className="flex gap-2 pt-1">
@@ -330,7 +330,7 @@ export default function CongregacoesTable({
                   <th className="px-5 py-3.5 text-left">NOME</th>
                   <th className="px-5 py-3.5 text-left">PASTOR/SUPERVISOR</th>
                   <th className="px-5 py-3.5 text-left">MUNICÍPIO</th>
-                  <th className="px-5 py-3.5 text-left">QTD. {`${nomeD1.toUpperCase()}S`}</th>
+                  <th className="px-5 py-3.5 text-left">QTD. {(() => { const u = (nomeD1 || '').trim().toUpperCase(); if (u.endsWith('ÃO')) return u.slice(0, -2) + 'ÕES'; if (u.endsWith('S')) return u; return u + 'S'; })()}</th>
                   <th className="px-5 py-3.5 text-center">AÇÕES</th>
                 </tr>
               </thead>
