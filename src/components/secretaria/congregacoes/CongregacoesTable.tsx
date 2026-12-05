@@ -1,6 +1,7 @@
 'use client';
 
 import { Edit3, Trash2 } from 'lucide-react';
+import { pluralizarNomenclatura } from '@/lib/nomenclaturas-plural';
 
 interface Divisao1 {
   id: string;
@@ -291,7 +292,7 @@ export default function CongregacoesTable({
                   <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 bg-slate-50/80 p-3 rounded-xl border border-slate-100">
                     <p><span className="font-semibold text-slate-800">Responsável:</span> {c.pastor_nome || '—'}</p>
                     <p><span className="font-semibold text-slate-800">Município:</span> {c.municipio || '—'}</p>
-                    <p><span className="font-semibold text-slate-800">Qtd. {(() => { const u = (nomeD1 || '').trim(); if (u.toUpperCase().endsWith('ÃO')) return u.slice(0, -2) + (u === u.toUpperCase() ? 'ÕES' : 'ões'); if (u.toUpperCase().endsWith('S')) return u; return u + 's'; })()}:</span> {qtdCongregacoes}</p>
+                    <p><span className="font-semibold text-slate-800">Qtd. {pluralizarNomenclatura(nomeD1)}:</span> {qtdCongregacoes}</p>
                     <p><span className="font-semibold text-slate-800">Sede:</span> {c.is_sede ? 'Sim' : 'Não'}</p>
                   </div>
                   <div className="flex gap-2 pt-1">
@@ -330,7 +331,7 @@ export default function CongregacoesTable({
                   <th className="px-5 py-3.5 text-left">NOME</th>
                   <th className="px-5 py-3.5 text-left">PASTOR/SUPERVISOR</th>
                   <th className="px-5 py-3.5 text-left">MUNICÍPIO</th>
-                  <th className="px-5 py-3.5 text-left">QTD. {(() => { const u = (nomeD1 || '').trim().toUpperCase(); if (u.endsWith('ÃO')) return u.slice(0, -2) + 'ÕES'; if (u.endsWith('S')) return u; return u + 'S'; })()}</th>
+                  <th className="px-5 py-3.5 text-left">QTD. {pluralizarNomenclatura(nomeD1).toUpperCase()}</th>
                   <th className="px-5 py-3.5 text-center">AÇÕES</th>
                 </tr>
               </thead>
@@ -448,16 +449,7 @@ export default function CongregacoesTable({
                 <tr className="bg-slate-50/90 border-b border-slate-200/90 text-slate-600 text-[11px] font-bold uppercase tracking-wider">
                   <th className="px-5 py-3.5 text-left">NOME</th>
                   <th className="px-5 py-3.5 text-left">PASTOR/SUPERVISOR</th>
-                  <th className="px-5 py-3.5 text-left">
-                    QTD DE {(() => {
-                      const upper = (nomeD2 || 'SETOR').trim().toUpperCase();
-                      if (upper.endsWith('ÃO')) return upper.slice(0, -2) + 'ÕES';
-                      if (upper.endsWith('R') || upper.endsWith('Z')) return upper + 'ES';
-                      if (upper.endsWith('M')) return upper.slice(0, -1) + 'NS';
-                      if (upper.endsWith('S')) return upper;
-                      return upper + 'S';
-                    })()}
-                  </th>
+                  <th className="px-5 py-3.5 text-left">QTD DE {pluralizarNomenclatura(nomeD2, 'SETOR').toUpperCase()}</th>
                   <th className="px-5 py-3.5 text-center">AÇÕES</th>
                 </tr>
               </thead>

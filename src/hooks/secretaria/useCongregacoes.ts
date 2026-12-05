@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase-client';
+import { pluralizarNomenclatura } from '@/lib/nomenclaturas-plural';
 import { loadOrgNomenclaturasFromSupabaseOrMigrate } from '@/lib/org-nomenclaturas';
 import { useAppDialog } from '@/providers/AppDialogProvider';
-import { obterEstruturaOrganizacionalService } from '@/services/estrutura-organizacional-service';
 import { buildAccentInsensitiveRegex } from '@/lib/search-normalizer';
 
 export interface Divisao1 {
@@ -824,64 +824,49 @@ export function useCongregacoes() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formD1.supervisor_cpf_input, showFormD1, ministryId]);
 
-  const loadDivisoes1 = async (ministryIdParam: string) => {
+  const carregarEstruturaViaApi = async () => {
+    const res = await fetch('/api/v1/secretaria/estrutura-hierarquica', { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || 'Falha ao carregar estrutura hierárquica.');
+    }
+    return {
+      regioes: Array.isArray(data?.regioes) ? data.regioes : [],
+      campos: Array.isArray(data?.campos) ? data.campos : [],
+      congregacoes: Array.isArray(data?.congregacoes) ? data.congregacoes : [],
+    };
+  };
+
+  const loadDivisoes1 = async (_ministryIdParam: string) => {
     try {
-      const orgService = await obterEstruturaOrganizacionalService(ministryIdParam, supabase);
-      const div1 = orgService.getDivisao1();
-      setDivisoes1(div1.map((u: any) => ({
-        id: u.id,
-        nome: u.nome,
-        dirigente: u.dirigente || u.supervisor_nome || null,
-        status_imovel: u.status_imovel || null,
-        campo_id: u.campo_id || u.parentId || undefined,
-        supervisao_id: u.supervisao_id || undefined,
-        is_active: u.isActive !== false,
-        created_at: new Date().toISOString(),
-      })) as any);
+      const { regioes } = await carregarEstruturaViaApi();
+      setDivisoes1(regioes as any);
     } catch (error) {
       setDivisoes1([]);
       const msg = (error as any)?.message || (error as any)?.error_description || '';
-      console.warn('Falha ao carregar divisões (Divisão 01).', msg || error);
+      console.warn('Falha ao carregar divisões (Regiões / supervisoes).', msg || error);
     }
   };
 
-  const loadDivisoes2 = async (ministryIdParam: string) => {
+  const loadDivisoes2 = async (_ministryIdParam: string) => {
     try {
-      const orgService = await obterEstruturaOrganizacionalService(ministryIdParam, supabase);
-      const div2 = orgService.getDivisao2();
-      setDivisoes2(div2.map((u: any) => ({
-        id: u.id,
-        ministry_id: ministryIdParam,
-        nome: u.nome,
-        supervisao_id: u.parentId || u.supervisao_id || undefined,
-        municipio: u.municipio || null,
-        pastor_nome: u.pastor_nome || null,
-        pastor_member_id: u.pastor_member_id || null,
-        pastor_data_posse: u.pastor_data_posse || null,
-        is_sede: !!u.is_sede,
-        is_active: u.isActive !== false,
-      })) as any);
+      const { campos } = await carregarEstruturaViaApi();
+      setDivisoes2(campos as any);
     } catch (error) {
       setDivisoes2([] as any);
       const msg = (error as any)?.message || (error as any)?.error_description || '';
-      console.warn('Falha ao carregar divisões (Divisão 02).', msg || error);
+      console.warn('Falha ao carregar divisões (Campos / campos).', msg || error);
     }
   };
 
-  const loadDivisoes3 = async (ministryIdParam: string) => {
+  const loadDivisoes3 = async (_ministryIdParam: string) => {
     try {
-      const orgService = await obterEstruturaOrganizacionalService(ministryIdParam, supabase);
-      const div3 = orgService.getDivisao3();
-      setDivisoes3(div3.map((u) => ({
-        id: u.id,
-        nome: u.nome,
-        campo_id: u.parentId || undefined,
-        is_active: u.isActive !== false,
-      })) as any);
+      const { congregacoes } = await carregarEstruturaViaApi();
+      setDivisoes3(congregacoes as any);
     } catch (error) {
       setDivisoes3([] as any);
       const msg = (error as any)?.message || (error as any)?.error_description || '';
-      console.warn('Falha ao carregar divisões (Divisão 03).', msg || error);
+      console.warn('Falha ao carregar divisões (Congregações / congregacoes).', msg || error);
     }
   };
 
@@ -1223,24 +1208,30 @@ export function useCongregacoes() {
     }
   };
 
+  const executarExclusaoViaApi = async (level: 'supervisoes' | 'campos' | 'congregacoes', id: string) => {
+    const res = await fetch('/api/v1/secretaria/estrutura-hierarquica', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level, id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || 'Não foi possível excluir o registro.');
+    }
+    const fresh = await carregarEstruturaViaApi();
+    setDivisoes1(fresh.regioes as any);
+    setDivisoes2(fresh.campos as any);
+    setDivisoes3(fresh.congregacoes as any);
+  };
+
   const handleDeleteD2 = async (id: string) => {
     const ok = await dialog.confirm({ title: 'Confirmar', type: 'warning', message: 'Tem certeza que deseja deletar?', confirmText: 'OK', cancelText: 'Cancelar' });
     if (!ok) return;
     try {
-      const { error } = await supabase
-        .from('campos')
-        .delete()
-        .eq('id', id)
-        .eq('ministry_id', ministryId);
-      if (error) throw error;
-      await Promise.all([
-        loadDivisoes1(ministryId),
-        loadDivisoes2(ministryId),
-        loadDivisoes3(ministryId),
-      ]);
-    } catch (error) {
+      await executarExclusaoViaApi('campos', id);
+    } catch (error: any) {
       console.error('Erro ao deletar divisão 02:', error);
-      await dialog.alert({ title: 'Erro', type: 'error', message: 'Erro ao deletar. Tente novamente.' });
+      await dialog.alert({ title: 'Erro', type: 'error', message: error?.message || 'Erro ao deletar. Tente novamente.' });
     }
   };
 
@@ -1530,20 +1521,10 @@ export function useCongregacoes() {
     const ok = await dialog.confirm({ title: 'Confirmar', type: 'warning', message: 'Tem certeza que deseja deletar?', confirmText: 'OK', cancelText: 'Cancelar' });
     if (!ok) return;
     try {
-      const { error } = await supabase
-        .from('congregacoes')
-        .delete()
-        .eq('id', id)
-        .eq('ministry_id', ministryId);
-      if (error) throw error;
-      await Promise.all([
-        loadDivisoes1(ministryId),
-        loadDivisoes2(ministryId),
-        loadDivisoes3(ministryId),
-      ]);
-    } catch (error) {
+      await executarExclusaoViaApi('congregacoes', id);
+    } catch (error: any) {
       console.error('Erro ao deletar divisão 03:', error);
-      await dialog.alert({ title: 'Erro', type: 'error', message: 'Erro ao deletar. Tente novamente.' });
+      await dialog.alert({ title: 'Erro', type: 'error', message: error?.message || 'Erro ao deletar. Tente novamente.' });
     }
   };
 
@@ -1759,22 +1740,10 @@ export function useCongregacoes() {
     if (!ok) return;
 
     try {
-      const { error } = await supabase
-        .from('supervisoes')
-        .delete()
-        .eq('id', id)
-        .eq('ministry_id', ministryId);
-      
-      if (error) throw error;
-      
-      await Promise.all([
-        loadDivisoes1(ministryId),
-        loadDivisoes2(ministryId),
-        loadDivisoes3(ministryId),
-      ]);
-    } catch (error) {
+      await executarExclusaoViaApi('supervisoes', id);
+    } catch (error: any) {
       console.error('Erro ao deletar:', error);
-      await dialog.alert({ title: 'Erro', type: 'error', message: 'Erro ao deletar. Tente novamente.' });
+      await dialog.alert({ title: 'Erro', type: 'error', message: error?.message || 'Erro ao deletar. Tente novamente.' });
     }
   };
 
@@ -1787,12 +1756,12 @@ export function useCongregacoes() {
   const hierarchyLabel = hierarchyParts.length ? hierarchyParts.join('/') : 'Sem divisões';
 
   const tabs = [
-    d1Enabled ? { id: 'divisao1', label: `${nomeD1}s (1ª)`, icon: '1️⃣' } : null,
-    d2Enabled ? { id: 'divisao2', label: `${nomeD2}s (2ª)`, icon: '2️⃣' } : null,
-    d3Enabled ? { id: 'divisao3', label: `${nomeD3}s (3ª)`, icon: '3️⃣' } : null
+    d1Enabled ? { id: 'divisao1', label: `${pluralizarNomenclatura(nomeD1)} (1ª)`, icon: '1️⃣' } : null,
+    d2Enabled ? { id: 'divisao2', label: `${pluralizarNomenclatura(nomeD2)} (2ª)`, icon: '2️⃣' } : null,
+    d3Enabled ? { id: 'divisao3', label: `${pluralizarNomenclatura(nomeD3)} (3ª)`, icon: '3️⃣' } : null
   ].filter(Boolean) as { id: string; label: string; icon: string }[];
 
-  const availableDivisoes3ForCurrentD2 = divisoes1.filter((cg: any) => !cg.campo_id || cg.campo_id === editingD2?.id);
+  const availableDivisoes3ForCurrentD2 = divisoes3.filter((cg: any) => !cg.campo_id || cg.campo_id === editingD2?.id);
   const availableDivisoes2ForCurrentD1 = divisoes2.filter(c => !c.supervisao_id || c.supervisao_id === editingD1?.id);
 
   return {
