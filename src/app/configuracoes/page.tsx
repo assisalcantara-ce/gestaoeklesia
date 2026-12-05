@@ -6,6 +6,7 @@ import { getCargosMinisteriais, saveCargosMinisteriais, normalizeCargosMinisteri
 import { useAppDialog } from '@/providers/AppDialogProvider'
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { createClient } from '@/lib/supabase-client'
+import { saveOrgNomenclaturasViaApi } from '@/lib/nomenclaturas-api';
 import { formatCnpj, formatPhone } from '@/lib/mascaras';
 import { formatarPreco } from '@/config/plans';
 import type { SubscriptionPlan } from '@/types/admin';
@@ -1500,36 +1501,18 @@ function NomenclaturaContent({ onNotification }: { onNotification: (title: strin
   };
 
   const upsertOrgNomenclaturas = async (
-    ministryId: string,
+    _ministryId: string,
     state: NomenclaturasState,
     cargos: CargoMinisterial[]
   ) => {
     try {
-      const { data: existingRow } = await supabase
-        .from('configurations')
-        .select('nomenclaturas')
-        .eq('ministry_id', ministryId)
-        .maybeSingle();
-
-      const existingNomenclaturas = (existingRow as any)?.nomenclaturas || {};
       const payload = buildOrgNomenclaturasPayload(state);
-
-      const { error: upsertErr } = await supabase
-        .from('configurations')
-        .upsert({
-          ministry_id: ministryId,
-          nomenclaturas: {
-            ...existingNomenclaturas,
-            [ORG_NOMENCLATURAS_KEY]: payload,
-            [CARGOS_MINISTERIAIS_KEY]: cargos,
-          },
-          updated_at: new Date().toISOString(),
-        } as any, { onConflict: 'ministry_id' });
-
-      if (upsertErr) {
-        console.error('❌ Erro ao salvar nomenclaturas:', upsertErr);
-        throw new Error(upsertErr.message || 'Erro ao salvar nomenclaturas');
-      }
+      await saveOrgNomenclaturasViaApi({
+        key: ORG_NOMENCLATURAS_KEY,
+        payload,
+        cargosKey: CARGOS_MINISTERIAIS_KEY,
+        cargos,
+      });
 
       console.log('✅ Nomenclaturas salvas com sucesso!');
     } catch (error) {

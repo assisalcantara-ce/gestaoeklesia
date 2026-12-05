@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase-client';
+import { saveOrgNomenclaturasViaApi } from '@/lib/nomenclaturas-api';
 
 import { useUserContext } from '@/hooks/useUserContext';
 
@@ -116,16 +117,10 @@ export default function NomenclaturaPage() {
 
   const upsertOrgNomenclaturas = async (_ministryId: string, state: NomenclaturasState) => {
     const payload = buildOrgNomenclaturasPayload(state);
-    const res = await fetch('/api/v1/configuracoes/nomenclaturas', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key: ORG_NOMENCLATURAS_KEY, payload }),
+    await saveOrgNomenclaturasViaApi({
+      key: ORG_NOMENCLATURAS_KEY,
+      payload,
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      console.error('❌ Erro ao salvar nomenclaturas:', data);
-      throw new Error(data?.error || 'Erro ao salvar nomenclaturas');
-    }
   };
 
   const loadFromSupabaseOrMigrate = async () => {
