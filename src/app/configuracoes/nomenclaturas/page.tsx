@@ -114,32 +114,17 @@ export default function NomenclaturaPage() {
     };
   };
 
-  const upsertOrgNomenclaturas = async (ministryId: string, state: NomenclaturasState) => {
-    const { data: existingRow, error: existingErr } = await supabase
-      .from('configurations')
-      .select('nomenclaturas')
-      .eq('ministry_id', ministryId)
-      .maybeSingle();
-
-    if (existingErr) {
-      console.error('❌ Erro ao carregar configurações atuais:', existingErr);
-      throw new Error(existingErr.message || 'Erro ao carregar configurações atuais');
-    }
-
-    const existingNomenclaturas = (existingRow as any)?.nomenclaturas || {};
+  const upsertOrgNomenclaturas = async (_ministryId: string, state: NomenclaturasState) => {
     const payload = buildOrgNomenclaturasPayload(state);
-
-    const { error: upsertErr } = await supabase
-      .from('configurations')
-      .upsert({
-        ministry_id: ministryId,
-        nomenclaturas: { ...existingNomenclaturas, [ORG_NOMENCLATURAS_KEY]: payload },
-        updated_at: new Date().toISOString(),
-      } as any, { onConflict: 'ministry_id' });
-
-    if (upsertErr) {
-      console.error('❌ Erro ao salvar nomenclaturas:', upsertErr);
-      throw new Error(upsertErr.message || 'Erro ao salvar nomenclaturas');
+    const res = await fetch('/api/v1/configuracoes/nomenclaturas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: ORG_NOMENCLATURAS_KEY, payload }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      console.error('❌ Erro ao salvar nomenclaturas:', data);
+      throw new Error(data?.error || 'Erro ao salvar nomenclaturas');
     }
   };
 

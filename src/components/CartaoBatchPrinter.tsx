@@ -265,9 +265,13 @@ export default function CartaoBatchPrinter({ membros, onComplete }: CartaoBatchP
           console.log('🖨️ BatchPrinter - Texto original:', el.texto);
           console.log('🖨️ BatchPrinter - Texto substituído:', content);
           const fontSize = el.fontSize || 10;
-          const lift = fontSize > 16 ? '-15px' : '-8px';
-          const style = `position: absolute; left: ${el.x}px; top: ${el.y}px; width: ${el.largura}px; height: ${el.altura}px; display: flex; flex-direction: column; justify-content: center; align-items: stretch; background-color: ${el.backgroundColor || 'transparent'}; border-radius: ${el.borderRadius || 0}px; overflow: visible;`;
-          const textStyle = `width: 100%; position: relative; top: ${lift}; padding-left: ${el.backgroundColor ? '10px' : '0'}; padding-right: ${el.backgroundColor ? '5px' : '0'}; box-sizing: border-box; color: ${el.cor || '#000'}; font-size: ${fontSize}px; font-family: ${el.fonte || 'Arial'}; text-align: ${el.alinhamento || 'left'}; font-weight: ${el.negrito ? 'bold' : 'normal'}; font-style: ${el.italico ? 'italic' : 'normal'}; text-decoration: ${el.sublinhado ? 'underline' : 'none'}; white-space: pre-wrap; word-break: break-word; line-height: 1.2; display: block; ${el.sombreado ? 'text-shadow: 1px 1px 2px rgba(0,0,0,0.5);' : ''}`;
+          const isHandwritten = (el.fonte || '').toLowerCase().includes('great vibes') || (el.fonte || '').toLowerCase().includes('allura');
+          const lineHeight = isHandwritten ? '1.25' : '1.2';
+          const fontFamily = el.fonte ? `${el.fonte}, sans-serif` : 'Arial, sans-serif';
+          const align = el.alinhamento || 'left';
+          const alignItems = align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'flex-start';
+          const style = `position: absolute; left: ${el.x}px; top: ${el.y}px; width: ${el.largura}px; height: ${el.altura}px; display: flex; flex-direction: column; justify-content: center; align-items: ${alignItems}; background-color: ${el.backgroundColor || 'transparent'}; border-radius: ${el.borderRadius || 0}px; padding: ${el.backgroundColor ? '0 10px' : '0'}; box-sizing: border-box; overflow: hidden;`;
+          const textStyle = `width: 100%; color: ${el.cor || '#000'}; font-size: ${fontSize}px; font-family: ${fontFamily}; text-align: ${align}; font-weight: ${el.negrito ? 'bold' : 'normal'}; font-style: ${el.italico ? 'italic' : 'normal'}; text-decoration: ${el.sublinhado ? 'underline' : 'none'}; white-space: pre-wrap; word-break: break-word; line-height: ${lineHeight}; display: block; ${el.sombreado ? 'text-shadow: 2px 2px 2px rgba(0,0,0,0.5);' : ''}`;
           return `<div style="${style}"><div style="${textStyle}">${content}</div></div>`;
         }
         return '';
