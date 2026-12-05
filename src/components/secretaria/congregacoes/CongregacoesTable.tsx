@@ -448,7 +448,16 @@ export default function CongregacoesTable({
                 <tr className="bg-slate-50/90 border-b border-slate-200/90 text-slate-600 text-[11px] font-bold uppercase tracking-wider">
                   <th className="px-5 py-3.5 text-left">NOME</th>
                   <th className="px-5 py-3.5 text-left">PASTOR/SUPERVISOR</th>
-                  <th className="px-5 py-3.5 text-left">QTD DE SETOR</th>
+                  <th className="px-5 py-3.5 text-left">
+                    QTD DE {(() => {
+                      const upper = (nomeD2 || 'SETOR').trim().toUpperCase();
+                      if (upper.endsWith('ÃO')) return upper.slice(0, -2) + 'ÕES';
+                      if (upper.endsWith('R') || upper.endsWith('Z')) return upper + 'ES';
+                      if (upper.endsWith('M')) return upper.slice(0, -1) + 'NS';
+                      if (upper.endsWith('S')) return upper;
+                      return upper + 'S';
+                    })()}
+                  </th>
                   <th className="px-5 py-3.5 text-center">AÇÕES</th>
                 </tr>
               </thead>

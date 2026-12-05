@@ -1599,7 +1599,19 @@ export function useCongregacoes() {
           supervisor_celular: null,
         };
 
-    const codigoAuto = getNextCodigo();
+    const fetchNextCodigoSupervisao = async (): Promise<number> => {
+      const { data: maxRow } = await supabase
+        .from('supervisoes')
+        .select('codigo')
+        .eq('ministry_id', ministryId)
+        .order('codigo', { ascending: false, nullsFirst: false })
+        .limit(1)
+        .maybeSingle();
+      const maxVal = typeof (maxRow as any)?.codigo === 'number' ? (maxRow as any).codigo : 0;
+      return Math.max(maxVal, getNextCodigo() - 1) + 1;
+    };
+
+    const codigoAuto = await fetchNextCodigoSupervisao();
     const codigoParsedRaw = formD1.codigo.trim() ? Number.parseInt(formD1.codigo.trim(), 10) : null;
     const codigoParsed = Number.isFinite(codigoParsedRaw as any) && (codigoParsedRaw as any) > 0 ? (codigoParsedRaw as number) : null;
     const codigoToSave = editingD1?.codigo && Number.isFinite(editingD1.codigo) ? editingD1.codigo : (codigoParsed ?? codigoAuto);
@@ -1622,44 +1634,38 @@ export function useCongregacoes() {
         
         if (error) throw error;
       } else {
-        const { data: createdRow, error } = await supabase
-          .from('supervisoes')
-          .insert([{
-            ministry_id: ministryId,
-            codigo: codigoToSave,
-            nome: formD1.nome,
-            uf,
-            ...supervisorPayload,
-            is_active: true
-          }])
-          .select('id')
-          .single();
+        let insertError: any = null;
+        let currentCodigo = codigoToSave;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const { data: createdRow, error } = await supabase
+            .from('supervisoes')
+            .insert([{
+              ministry_id: ministryId,
+              codigo: currentCodigo,
+              nome: formD1.nome,
+              uf,
+              ...supervisorPayload,
+              is_active: true
+            }])
+            .select('id')
+            .single();
 
-        createdSupervisaoId = (createdRow as any)?.id || null;
-        
-        if (error) {
+          if (!error) {
+            createdSupervisaoId = (createdRow as any)?.id || null;
+            insertError = null;
+            break;
+          }
+
+          insertError = error;
           const msg = (error as any)?.message || '';
-          if (String(msg).includes('idx_supervisoes_ministry_codigo_unique') || String(msg).includes('duplicate key')) {
-            await loadDivisoes1(ministryId);
-            const retryCodigo = getNextCodigo();
-            const { data: retryRow, error: retryErr } = await supabase
-              .from('supervisoes')
-              .insert([{
-                ministry_id: ministryId,
-                codigo: retryCodigo,
-                nome: formD1.nome,
-                uf,
-                ...supervisorPayload,
-                is_active: true
-              }])
-              .select('id')
-              .single();
-            if (retryErr) throw retryErr;
-            createdSupervisaoId = (retryRow as any)?.id || null;
+          const code = (error as any)?.code || '';
+          if (code === '23505' || String(msg).includes('idx_supervisoes_ministry_codigo_unique') || String(msg).includes('duplicate key')) {
+            currentCodigo = await fetchNextCodigoSupervisao();
           } else {
-            throw error;
+            break;
           }
         }
+        if (insertError) throw insertError;
       }
 
       {
