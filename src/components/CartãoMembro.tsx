@@ -192,13 +192,11 @@ export default function CartãoMembro({ membro, onClose }: CartãoMembroProps) {
 
 
 
-  const renderizarElemento = (elemento: ElementoCartao, isPdf = false) => {
+  const renderizarElemento = (elemento: ElementoCartao, _isPdf = false) => {
     if (!elemento.visivel) return null;
 
-    const fontSize = elemento.fontSize || 10;
-    // Compensação apenas para o PDF, preview fica centralizado
-    const lift = isPdf ? (fontSize > 16 ? '-15px' : '-8px') : '0px';
-    const lineHeight = '1.2';
+    const isHandwritten = (elemento.fonte || '').toLowerCase().includes('great vibes') || (elemento.fonte || '').toLowerCase().includes('allura');
+    const lineHeight = isHandwritten ? '1.25' : '1.2';
 
     const estilo: React.CSSProperties = {
       position: 'absolute',
@@ -240,21 +238,17 @@ export default function CartãoMembro({ membro, onClose }: CartãoMembroProps) {
               ...estilo,
               backgroundColor: elemento.backgroundColor || 'transparent',
               borderRadius: `${elemento.borderRadius || 0}px`,
-              padding: '0',
+              padding: elemento.backgroundColor ? '0 10px' : '0',
+              boxSizing: 'border-box',
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'center',
-              alignItems: 'stretch',
-              overflow: 'visible' // Permitir pequeno transbordo para evitar cortes de renderização
+              alignItems: elemento.alinhamento === 'center' ? 'center' : elemento.alinhamento === 'right' ? 'flex-end' : 'flex-start',
+              overflow: 'hidden',
             }}
           >
             <div style={{
-              position: 'relative',
-              top: lift,
               width: '100%',
-              paddingLeft: elemento.backgroundColor ? '10px' : '0',
-              paddingRight: elemento.backgroundColor ? '5px' : '0',
-              boxSizing: 'border-box',
               lineHeight: lineHeight,
               textAlign: (elemento.alinhamento || 'left') as any,
               display: 'block'
